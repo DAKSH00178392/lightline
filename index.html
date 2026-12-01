@@ -1,0 +1,2057 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Lightline: a 3D neon light-cycle arena. Ride, cut rivals off, and play online with friends using a room code.">
+<meta charset="utf-8">
+<title>Lightline Arena</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+/* Layout: one-screen arcade cabinet — scoreboard strip, full-bleed 3D arena with HUD, control hints. Single dark look by choice. */
+:root {
+  --bg: #05060c;
+  --panel: rgba(13, 16, 32, .86);
+  --line: #1f2648;
+  --fg: #d9def5;
+  --dim: #7a82a8;
+  --p1: #ff3fa4;
+  --p2: #b6ff3a;
+  --p3: #ffb02e;
+  --p4: #46d9ff;
+  --pad: #fff3b0;
+  --display: "Chakra Petch", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  color-scheme: dark;
+}
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--mono);
+  display: flex; flex-direction: column; overflow: hidden;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 12px; box-sizing: border-box; gap: 10px;
+  -webkit-user-select: none; user-select: none;
+}
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+h1 { font-family: var(--display); font-weight: 700; font-size: 1.35rem; letter-spacing: .14em; text-transform: uppercase; margin: 0; }
+h1 span { color: var(--p1); }
+.scores { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip {
+  display: flex; align-items: center; gap: 8px; padding: 4px 10px; border: 1px solid var(--line);
+  background: var(--panel); border-radius: 4px; font-size: .8rem; font-variant-numeric: tabular-nums;
+}
+.chip i { width: 10px; height: 10px; border-radius: 2px; display: block; }
+.chip.out { opacity: .38; }
+.chip b { font-weight: 700; min-width: 1ch; text-align: right; }
+.boost { width: 34px; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.boost > div { height: 100%; width: 100%; }
+.jd { font-size: .62rem; letter-spacing: .08em; padding: 1px 4px; border-radius: 2px; border: 1px solid var(--line); color: var(--dim); }
+.jd.ready { color: var(--bg); background: var(--fg); border-color: var(--fg); }
+#stage { flex: 1; min-height: 0; position: relative; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--bg); }
+#stage > canvas.gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#mini {
+  position: absolute; right: 10px; bottom: 10px; width: 144px; height: 96px; image-rendering: pixelated;
+  border: 1px solid var(--line); border-radius: 3px; background: rgba(5, 6, 12, .7); pointer-events: none;
+}
+#speedo {
+  position: absolute; left: 12px; bottom: 10px; pointer-events: none; font: 700 1.6rem var(--display);
+  font-variant-numeric: tabular-nums; letter-spacing: .04em; text-shadow: 0 0 12px rgba(255, 63, 164, .6);
+}
+#speedo small { font-size: .7rem; color: var(--dim); margin-left: 4px; letter-spacing: .12em; }
+#timer {
+  position: absolute; left: 50%; top: 10px; transform: translateX(-50%); pointer-events: none; text-align: center;
+  font: 700 1.5rem var(--display); font-variant-numeric: tabular-nums; letter-spacing: .06em; text-shadow: 0 0 14px rgba(120, 140, 255, .7);
+  display: flex; flex-direction: column; line-height: 1.05;
+}
+#timer small { font: 500 .66rem var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); text-shadow: none; }
+#timer.low #clock { color: var(--p1); }
+#feed { position: absolute; left: 12px; top: 12px; display: flex; flex-direction: column; gap: 4px; pointer-events: none; max-width: min(320px, 60%); }
+.kf { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 4px 9px; font-size: .74rem; transition: opacity .4s; }
+.kf b { font-weight: 700; }
+.kf .pts { color: var(--dim); margin-left: 6px; font-variant-numeric: tabular-nums; }
+.kf.old { opacity: 0; }
+#power { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: none; flex-wrap: wrap; justify-content: center; max-width: 60%; }
+.pslot { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 12px; font-size: .74rem; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.pslot .nm { font: 700 .86rem var(--display); letter-spacing: .08em; text-transform: uppercase; color: #9ff7d8; }
+.pslot.active .nm { color: var(--fg); }
+.pslot .tm { color: var(--dim); font-variant-numeric: tabular-nums; }
+.pslot.empty { color: var(--dim); }
+#banner.watch { top: auto; bottom: 60px; transform: translateX(-50%); }
+#callout {
+  position: absolute; left: 50%; top: 14%; transform: translateX(-50%); pointer-events: none; text-align: center;
+  font: 700 1.1rem var(--display); letter-spacing: .14em; text-transform: uppercase; text-shadow: 0 0 18px rgba(0, 0, 0, .9);
+}
+#callout .big { font-size: 2.3rem; letter-spacing: .1em; }
+#callout small { display: block; font: 500 .8rem var(--mono); color: var(--fg); margin-top: 4px; letter-spacing: .1em; }
+#callout.pop { animation: pop .45s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes pop { from { transform: translateX(-50%) scale(.6); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #callout.pop { animation: none; } }
+.roomcode { font: 700 2.6rem var(--display); letter-spacing: .3em; color: var(--p1); text-shadow: 0 0 16px rgba(255, 63, 164, .5); }
+.players { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.players span { border: 1px solid var(--line); border-radius: 4px; padding: 4px 9px; font-size: .78rem; }
+.card input { font: 500 .9rem var(--mono); color: var(--fg); background: rgba(5, 6, 12, .6); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; min-width: 0; }
+.card input:focus-visible { outline: 2px solid var(--p4); outline-offset: 1px; }
+.card .netmsg { color: #ff8f9c; }
+#muteBtn { position: absolute; right: 10px; top: 10px; width: 36px; height: 36px; padding: 0; font-size: 1rem; background: var(--panel); }
+#muteBtn.off { color: var(--dim); text-decoration: line-through; }
+#slowfx { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 45%, rgba(130, 60, 220, .38) 100%); }
+#banner {
+  position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%); pointer-events: none; text-align: center;
+  font: 700 1.5rem var(--display); letter-spacing: .1em; text-transform: uppercase; text-shadow: 0 0 18px rgba(0, 0, 0, .9);
+}
+#banner small { display: block; font: 500 .8rem var(--mono); letter-spacing: .1em; color: var(--fg); margin-top: 6px; }
+#board { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; padding: 16px; }
+table.sb { border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font-size: .82rem; font-variant-numeric: tabular-nums; backdrop-filter: blur(6px); min-width: min(420px, 100%); }
+table.sb th, table.sb td { padding: 7px 12px; text-align: right; }
+table.sb th { font: 500 .66rem var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); border-bottom: 1px solid var(--line); }
+table.sb td:first-child, table.sb th:first-child { text-align: left; }
+table.sb td.name { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+table.sb td.name i { width: 10px; height: 10px; border-radius: 2px; display: block; }
+table.sb td.score { font: 700 1rem var(--display); }
+.card table.sb { min-width: 0; width: 100%; backdrop-filter: none; }
+#camlabel {
+  position: absolute; left: 50%; top: 62px; transform: translateX(-50%); pointer-events: none;
+  font: 700 .78rem var(--display); letter-spacing: .14em; text-transform: uppercase;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 12px; transition: opacity .3s;
+}
+#camlabel.fade { opacity: 0; }
+#divider { position: absolute; background: var(--line); pointer-events: none; }
+#overlay {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(5, 6, 12, .35); overflow-y: auto;
+}
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 20px 24px; max-width: 460px; width: 100%; display: flex; flex-direction: column; gap: 12px; text-align: center; backdrop-filter: blur(6px); margin: auto; }
+.card h2 { font-family: var(--display); font-size: 1.9rem; letter-spacing: .12em; text-transform: uppercase; margin: 0; text-wrap: balance; }
+.card p { margin: 0; color: var(--dim); font-size: .82rem; line-height: 1.5; }
+.card.count { background: transparent; border: 0; backdrop-filter: none; }
+.card.count h2 { font-size: 5rem; text-shadow: 0 0 24px var(--p1); }
+.row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.label { font-size: .68rem; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+button {
+  font: 700 .82rem var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--fg);
+  background: transparent; border: 1px solid var(--line); border-radius: 4px; padding: 8px 13px; cursor: pointer;
+}
+button:hover { border-color: var(--dim); }
+button:focus-visible { outline: 2px solid var(--p4); outline-offset: 2px; }
+button.on { border-color: var(--p1); color: var(--p1); }
+button.go { background: var(--p1); border-color: var(--p1); color: var(--bg); font-size: 1rem; padding: 12px 18px; }
+.keys { font-size: .74rem; color: var(--dim); line-height: 1.8; text-align: left; }
+kbd { font-family: var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3px; padding: 0 5px; color: var(--fg); }
+footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; font-size: .72rem; color: var(--dim); }
+#pad { display: none; justify-content: space-between; gap: 8px; align-items: center; }
+#pad button { height: 60px; font-size: 1.2rem; padding: 0 22px; touch-action: none; }
+#pad .mid { display: flex; flex-direction: column; gap: 6px; }
+#pad .mid .r2 { display: flex; gap: 6px; justify-content: center; }
+#pad .mid button { font-size: .72rem; padding: 0 9px; height: 42px; }
+#pad #brakeBtn { border-color: #ff2a3a; color: #ff6b76; }
+#pad #boostBtn { border-color: var(--p1); color: var(--p1); }
+#pad #jumpBtn { border-color: var(--pad); color: var(--pad); }
+@media (pointer: coarse) { #pad { display: flex; } footer { display: none; } #mini { width: 108px; height: 72px; } }
+</style>
+
+<header>
+  <h1>Light<span>line</span></h1>
+  <div class="scores" id="scores"></div>
+</header>
+
+<div id="stage">
+  <canvas id="mini" width="240" height="160"></canvas>
+  <div id="speedo" hidden>0<small>KM/H</small></div>
+  <div id="camlabel" class="fade">Chase</div>
+  <div id="timer" hidden><span id="clock">3:00</span><small id="goal">First to 10</small></div>
+  <div id="feed" aria-live="polite"></div>
+  <div id="banner" hidden></div>
+  <div id="slowfx" hidden></div>
+  <div id="callout" hidden></div>
+  <button id="muteBtn" aria-label="Sound on or off" title="Sound (M)">♪</button>
+  <div id="power" hidden></div>
+  <div id="board" hidden></div>
+  <div id="divider" hidden></div>
+  <div id="overlay"><div class="card" id="card"></div></div>
+</div>
+
+<div id="pad">
+  <button data-s="-1" aria-label="Steer left">◀</button>
+  <div class="mid">
+    <div class="r2"><button id="shL">« Shunt</button><button id="brakeBtn">Brake</button><button id="powBtn">Power</button><button id="shR">Shunt »</button></div>
+    <div class="r2"><button id="camBtn">Cam</button><button id="jumpBtn">Jump</button><button id="boostBtn">Boost</button></div>
+  </div>
+  <button data-s="1" aria-label="Steer right">▶</button>
+</div>
+
+<footer id="hints"></footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+(() => {
+  // ---------- tuning ----------
+  const W = 120, H = 80;                      // arena size in world units (bigger, more room to ride)
+  const CELL = .5, GW = W / CELL, GH = H / CELL; // collision map resolution
+  const WIN_SCORE = 5, WALL_H = .8;
+  const SPEED = 11, BOOST_SPEED = 19, TURBO_SPEED = 25;   // units per second
+  const ACCEL = 9;
+  // handling: rate = max turn speed (rad/s), resp = how fast steering reacts, grip = how fast a slide straightens out
+  const STEER = {
+    arcade: { label: 'Arcade', rate: 3.8, resp: 20, grip: 20, boostGrip: 12, scrub: 2.5, speedLoss: 0 },
+    pro: { label: 'Pro (drifty)', rate: 2.7, resp: 9, grip: 9, boostGrip: 5.5, scrub: 6, speedLoss: 1 },
+  };
+  const SEG_LEN = .6, REAR = .8, FRONT = .8;              // trail sample spacing, emitter/hitbox offsets
+  // jump physics: launch speed, gravity (lighter while the button is held = higher jump), recharge
+  const JUMP_V = 8, GRAVITY = 32, HOLD_GRAVITY = 15, MAX_HOLD = .3, JUMP_CD = 4.5;
+  const SUSP_K = 260, SUSP_C = 16;                       // suspension spring and damping
+  const TURBO_T = 1.8, PAD_RESPAWN = 8, PAD_R = 1.6;
+  const RESPAWN_T = 3, SHIELD_T = 2.5, MATCH_LEN = 180;
+  // shunt: sideways kick (decays fast, ~2 m), recharge, how long it can knock someone, how long a shunt kill counts
+  const SHUNT_V = 14, SHUNT_CD = 1.6, SHUNT_ACTIVE = .3, KNOCK_DECAY = 7, SHUNT_CREDIT = 2.5;
+  const BRAKE_SPEED = 4, BRAKE_DECEL = 24;
+  const MEGA_H = 2.2;                                     // Mega trail wall height (too tall to jump)   // deathmatch: back in 3 s, 2.5 s spawn shield, 3-minute match
+  const PHYS_DT = 1 / 120;
+  const css = getComputedStyle(document.documentElement);
+  const COLORS = ['--p1', '--p2', '--p3', '--p4'].map(v => css.getPropertyValue(v).trim());
+  const PAD_COLOR = css.getPropertyValue('--pad').trim();
+  const NAMES = ['You', 'Volt', 'Ember', 'Frost'];
+  const CAMS = [
+    { id: 'chase', label: 'Chase' }, { id: 'close', label: 'Close' }, { id: 'drone', label: 'Drone' },
+    { id: 'cockpit', label: 'Cockpit' }, { id: 'side', label: 'Side' }, { id: 'top', label: 'Overhead' },
+  ];
+  const TRAILS = { endless: { label: 'Endless', len: Infinity }, long: { label: 'Long', len: 110 }, short: { label: 'Short', len: 32 } };
+
+  const stage = document.getElementById('stage');
+  const overlay = document.getElementById('overlay'), card = document.getElementById('card');
+  const scoresEl = document.getElementById('scores'), hints = document.getElementById('hints');
+  const mini = document.getElementById('mini'), mctx = mini.getContext('2d'), mimg = mctx.createImageData(GW, GH);
+  const divider = document.getElementById('divider'), camLabel = document.getElementById('camlabel');
+  const speedo = document.getElementById('speedo');
+
+  // collision map: which rider's wall covers each cell, and which of their segments laid it
+  const occOwner = new Int8Array(GW * GH), occSeg = new Int32Array(GW * GH), occTall = new Uint8Array(GW * GH);
+
+  let settings = { mode: 'solo', level: 'normal', trail: 'endless', map: 'city', steer: 'arcade', rules: 'dm', target: 10 };
+  let riders = [], state = 'menu', gt = 0, physAcc = 0, lastT = performance.now(), clock = 0;
+  let camIdx = 0, roundMsg = '';
+  const camMode = () => CAMS[camIdx].id;
+  let meIdx = 0;                                        // which rider this browser controls (a friend online gets another slot)
+  const me = () => riders[meIdx] || riders[0];
+  const isLocal = r => settings.mode === 'online' ? r.id === meIdx : r.human;
+  let slowMoUntil = 0;                                  // kill-cam slow motion (real-time clock)
+
+  // ---------- sound: everything synthesized with Web Audio; starts on your first click or key press ----------
+  const Sound = (() => {
+    let ctx = null, master, sfxBus, musicBus, noiseBuf, engines = [];
+    const prefs = { sound: true, music: true };
+    try { Object.assign(prefs, JSON.parse(localStorage.getItem('lightline-sound') || '{}')); } catch (e) { /* storage blocked */ }
+    const save = () => { try { localStorage.setItem('lightline-sound', JSON.stringify(prefs)); } catch (e) { /* storage blocked */ } };
+    const MUSIC_VOL = .2, MASTER_VOL = .7;
+    function init() {
+      if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+      try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+      master = ctx.createGain(); master.gain.value = prefs.sound ? MASTER_VOL : 0; master.connect(ctx.destination);
+      sfxBus = ctx.createGain(); sfxBus.connect(master);
+      musicBus = ctx.createGain(); musicBus.gain.value = prefs.music ? MUSIC_VOL : 0; musicBus.connect(master);
+      noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      engines = [0, 1, 2, 3].map(() => {             // one engine voice per rider
+        const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+        o1.type = 'sawtooth'; o2.type = 'square'; o2.detune.value = -1200; f.type = 'lowpass'; f.Q.value = 4; g.gain.value = 0;
+        o1.connect(f); o2.connect(f); f.connect(g); g.connect(sfxBus); o1.start(); o2.start();
+        return { o1, o2, f, g };
+      });
+      setInterval(schedule, 40);
+    }
+    const mainTarget = () => settings.mode === 'watch' ? viewTarget(null) : viewTarget(me());
+    const listener = () => { const t = mainTarget(); return t && t.bike ? t.bike.position : { x: 0, z: 0 }; };
+    const near = (x, z) => { if (x == null) return 1; const L = listener(); return Math.max(.12, 1 - Math.hypot(x - L.x, z - L.z) / 50); };
+    function tone(f0, f1, dur, type = 'sine', vol = .2, delay = 0) {
+      const t = ctx.currentTime + delay, o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .01); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+      o.connect(g); g.connect(sfxBus); o.start(t); o.stop(t + dur + .05);
+    }
+    function noise(dur, type, f0, f1, vol = .3, t = ctx.currentTime, bus = sfxBus) {
+      const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      s.buffer = noiseBuf; f.type = type; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+      s.connect(f); f.connect(g); g.connect(bus); s.start(t); s.stop(t + dur + .05);
+    }
+    function sfx(name, x, z) {
+      if (!ctx || !prefs.sound) return;
+      const v = near(x, z);
+      switch (name) {
+        case 'crash': noise(.7, 'lowpass', 3000, 120, .55 * v); tone(110, 35, .6, 'sine', .45 * v); break;
+        case 'death': tone(330, 82, .7, 'sawtooth', .12); break;
+        case 'kill': tone(880, 880, .12, 'triangle', .2); tone(1320, 1320, .2, 'triangle', .18, .08); break;
+        case 'streak': [660, 880, 1100, 1320].forEach((f, i) => tone(f, f, .18, 'square', .07, i * .07)); break;
+        case 'jump': tone(260, 720, .2, 'square', .08 * v); break;
+        case 'land': noise(.15, 'lowpass', 800, 100, .35 * v); break;
+        case 'shunt': noise(.25, 'bandpass', 2400, 300, .4 * v); break;
+        case 'pad': [523, 659, 784, 1046].forEach((f, i) => tone(f, f, .12, 'triangle', .12 * v, i * .05)); break;
+        case 'box': [660, 990, 1320].forEach((f, i) => tone(f, f, .1, 'triangle', .14 * v, i * .06)); break;
+        case 'power': tone(220, 1400, .35, 'sawtooth', .09 * v); break;
+        case 'slow': tone(600, 80, .9, 'sine', .25); break;
+        case 'wipe': noise(.9, 'highpass', 300, 6000, .25 * v); break;
+        case 'tick': tone(440, 440, .12, 'square', .08); break;
+        case 'go': tone(880, 880, .35, 'square', .09); break;
+        case 'end': [523, 659, 784, 1046, 784, 1046].forEach((f, i) => tone(f, f, .22, 'triangle', .14, i * .13)); break;
+      }
+    }
+    // engines: pitch follows speed (higher when boosting or airborne), louder the closer they are
+    function update() {
+      if (!ctx) return;
+      const L = listener(), me = mainTarget(), now = ctx.currentTime;
+      engines.forEach((e, i) => {
+        const r = riders[i]; let vol = 0;
+        if (r && r.alive && prefs.sound && (state === 'play' || state === 'countdown')) {
+          const d = Math.hypot(r.bike.position.x - L.x, r.bike.position.z - L.z);
+          vol = (r === me ? .07 : .045) * Math.max(0, 1 - d / 40);
+          const f = 38 + r.speed * 4.2 + (r.boosting ? 14 : 0) + (r.air ? 10 : 0);
+          e.o1.frequency.setTargetAtTime(f, now, .05); e.o2.frequency.setTargetAtTime(f, now, .05);
+          e.f.frequency.setTargetAtTime(300 + r.speed * 70, now, .05);
+        }
+        e.g.gain.setTargetAtTime(vol, now, .08);
+      });
+    }
+    // music: a synthwave loop (Am F C G); calmer in menus, drums and arpeggio during a match
+    let nextT = 0, step = 0;
+    const S16 = 60 / 112 / 4;
+    const BASS = [55, 43.65, 65.41, 49];
+    const CHORD = [[440, 523.25, 659.25], [349.23, 440, 523.25], [523.25, 659.25, 783.99], [392, 493.88, 587.33]];
+    function note(t, f, dur, type, vol, cut) {
+      const o = ctx.createOscillator(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
+      o.type = type; o.frequency.value = f; fl.type = 'lowpass'; fl.frequency.value = cut;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .01); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+      o.connect(fl); fl.connect(g); g.connect(musicBus); o.start(t); o.stop(t + dur + .05);
+    }
+    function kick(t) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(40, t + .15);
+      g.gain.setValueAtTime(.9, t); g.gain.exponentialRampToValueAtTime(.001, t + .25);
+      o.connect(g); g.connect(musicBus); o.start(t); o.stop(t + .3);
+    }
+    function schedule() {
+      if (!ctx) return;
+      if (nextT < ctx.currentTime) nextT = ctx.currentTime + .05;
+      if (!prefs.music) return;
+      const intense = state === 'play' || state === 'countdown';
+      while (nextT < ctx.currentTime + .15) {
+        const bar = Math.floor(step / 16) % 4, s = step % 16, t = nextT;
+        if (s % 2 === 0) note(t, BASS[bar] * (s % 4 === 2 ? 2 : 1), S16 * 1.8, 'sawtooth', .45, 650);
+        if (s === 0) CHORD[bar].forEach(f => note(t, f / 2, S16 * 15, 'triangle', .09, 1500));
+        if (intense) {
+          if (s % 4 === 0) kick(t);
+          if (s % 4 === 2) noise(.05, 'highpass', 7000, 9000, .12, t, musicBus);
+          note(t, CHORD[bar][s % 3] * (s >= 8 ? 2 : 1), S16 * .9, 'square', .06, 2800);
+        }
+        nextT += S16; step++;
+      }
+    }
+    function setSound(on) { prefs.sound = on; save(); if (master) master.gain.setTargetAtTime(on ? MASTER_VOL : 0, ctx.currentTime, .05); }
+    function setMusic(on) { prefs.music = on; save(); if (musicBus) musicBus.gain.setTargetAtTime(on ? MUSIC_VOL : 0, ctx.currentTime, .05); }
+    return { init, sfx, update, setSound, setMusic, prefs };
+  })();
+  addEventListener('pointerdown', () => Sound.init());
+  addEventListener('keydown', () => Sound.init());
+
+  // ---------- 3D scene ----------
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.domElement.className = 'gl';
+  renderer.setScissorTest(true);
+  stage.prepend(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x05060c);
+  scene.fog = new THREE.Fog(0x0b0718, 45, 240);
+  scene.add(new THREE.AmbientLight(0x6070a0, .55));
+  scene.add(new THREE.HemisphereLight(0x3040a0, 0x05060c, .5));
+
+  // post-processing glow (single view only; split screen renders straight)
+  const composer = new THREE.EffectComposer(renderer);
+  const renderPass = new THREE.RenderPass(scene, new THREE.PerspectiveCamera());
+  const bloom = new THREE.UnrealBloomPass(new THREE.Vector2(256, 256), .42, .4, .55);
+  composer.addPass(renderPass); composer.addPass(bloom);
+
+  // night sky: gradient dome with a purple horizon glow, plus stars
+  (() => {
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(320, 32, 16), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { top: { value: new THREE.Color(0x020309) }, mid: { value: new THREE.Color(0x0d0a26) }, horizon: { value: new THREE.Color(0x4a1458) } },
+      vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; varying vec3 vP; void main(){ float h = max(vP.y, 0.0); vec3 c = mix(horizon, mid, smoothstep(0.0, 0.18, h)); c = mix(c, top, smoothstep(0.18, 0.7, h)); gl_FragColor = vec4(c, 1.0); }',
+    }));
+    scene.add(sky);
+    const n = 1400, pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, e = Math.random() * .9 + .08, r = 300;
+      pos.set([Math.cos(a) * Math.cos(e) * r, Math.sin(e) * r, Math.sin(a) * Math.cos(e) * r], i * 3);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xc8d0ff, size: 1.3, sizeAttenuation: false, transparent: true, opacity: .75, fog: false })));
+  })();
+
+  // glossy floor: a real mirror underneath a dark tinted layer, so neon reflects softly
+  const mirror = new THREE.Reflector(new THREE.PlaneGeometry(W + 300, H + 300), { clipBias: .003, textureWidth: 1024, textureHeight: 1024, color: 0x8a8fa8 });
+  mirror.rotation.x = -Math.PI / 2; scene.add(mirror);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W + 300, H + 300),
+    new THREE.MeshStandardMaterial({ color: 0x070914, roughness: .5, metalness: .4, transparent: true, opacity: .8 }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = .004; scene.add(floor);
+
+  (() => {
+    const minor = [], major = [];
+    for (let x = 0; x <= W; x++) (x % 6 ? minor : major).push(x - W / 2, .01, -H / 2, x - W / 2, .01, H / 2);
+    for (let y = 0; y <= H; y++) (y % 6 ? minor : major).push(-W / 2, .01, y - H / 2, W / 2, .01, y - H / 2);
+    const mk = (arr, col, op) => {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+      scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: op })));
+    };
+    mk(minor, 0x3a4a9a, .28); mk(major, 0x5c74ff, .55);
+  })();
+
+  (() => {
+    const mat = new THREE.MeshBasicMaterial({ color: 0x6f86ff, transparent: true, opacity: .18, side: THREE.DoubleSide, depthWrite: false });
+    const edge = new THREE.MeshBasicMaterial({ color: 0xa8b8ff });
+    const walls = [[W, 0, -H / 2, 0], [W, 0, H / 2, 0], [H, -W / 2, 0, Math.PI / 2], [H, W / 2, 0, Math.PI / 2]];
+    for (const [len, x, z, r] of walls) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(len, 3.4), mat); m.position.set(x, 1.7, z); m.rotation.y = r; scene.add(m);
+      const e = new THREE.Mesh(new THREE.BoxGeometry(len, .06, .06), edge); e.position.set(x, 3.4, z); e.rotation.y = r; scene.add(e);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(len, .08, .08), edge); b.position.set(x, .04, z); b.rotation.y = r; scene.add(b);
+    }
+  })();
+
+  (() => {
+    const body = new THREE.MeshStandardMaterial({ color: 0x0a0c1a, roughness: .8 });
+    const tints = [0x5c74ff, 0xff3fa4, 0x46d9ff];
+    for (let i = 0; i < 90; i++) {
+      const a = Math.random() * Math.PI * 2, d = 105 + Math.random() * 90;
+      const w = 3 + Math.random() * 7, h = 4 + Math.random() * 28;
+      const g = new THREE.BoxGeometry(w, h, w);
+      const m = new THREE.Mesh(g, body); m.position.set(Math.cos(a) * d, h / 2, Math.sin(a) * d * .8); scene.add(m);
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: tints[i % 3], transparent: true, opacity: .45 }));
+      e.position.copy(m.position); scene.add(e);
+    }
+  })();
+
+  // ---------- booster pads ----------
+  // ---------- maps ----------
+  // blocks: [centerX, centerZ, width, depth, height]; pillars: [x, z, radius, height]
+  // ramps: humps lying along x or z; riding over one launches you into the air
+  const MAPS = {
+    grid: {
+      label: 'Open Grid', tint: 0x5c74ff, blocks: [], pillars: [],
+      pads: [[-18, -12], [18, -12], [-18, 12], [18, 12], [0, 0]],
+      ramps: [{ x: -10, z: 0, along: 'z', len: 7 }, { x: 10, z: 0, along: 'z', len: 7 }, { x: 0, z: -11, along: 'x', len: 7 }, { x: 0, z: 11, along: 'x', len: 7 }],
+    },
+    city: {
+      label: 'City Blocks', tint: 0x46d9ff,
+      blocks: [[-10, -9, 8, 6, 7], [10, -9, 8, 6, 9], [-10, 9, 8, 6, 9], [10, 9, 8, 6, 7],
+        [-26, -12, 6, 8, 6], [26, -12, 6, 8, 8], [-26, 12, 6, 8, 8], [26, 12, 6, 8, 6],
+        [-10, -20, 8, 4, 5], [10, -20, 8, 4, 5], [-10, 20, 8, 4, 5], [10, 20, 8, 4, 5]],
+      pillars: [],
+      pads: [[-18, 0], [18, 0], [0, -14], [0, 14], [-18, -20], [18, 20]],
+      ramps: [{ x: -10, z: 0, along: 'z', len: 6 }, { x: 10, z: 0, along: 'z', len: 6 }, { x: -18, z: -8, along: 'x', len: 5 }, { x: 18, z: 8, along: 'x', len: 5 }],
+    },
+    fortress: {
+      label: 'Fortress', tint: 0xffb02e,
+      blocks: [[-17, -10, 12, 1.2, 3], [-11.4, -15, 1.2, 9, 3], [17, -10, 12, 1.2, 3], [11.4, -15, 1.2, 9, 3],
+        [-17, 10, 12, 1.2, 3], [-11.4, 15, 1.2, 9, 3], [17, 10, 12, 1.2, 3], [11.4, 15, 1.2, 9, 3]],
+      pillars: [[0, 0, 4.5, 12], [-32, -8, 1.4, 5], [32, 8, 1.4, 5], [-32, 8, 1.4, 5], [32, -8, 1.4, 5]],
+      pads: [[0, -10], [0, 10], [-18, 7], [18, -7], [-28, -19], [28, 19]],
+      ramps: [{ x: -24, z: -6, along: 'z', len: 5 }, { x: 24, z: 6, along: 'z', len: 5 }, { x: -6, z: 18, along: 'x', len: 5 }, { x: 6, z: -18, along: 'x', len: 5 }],
+    },
+  };
+  const occStatic = new Int8Array((W / .5) * (H / .5)), occH = new Float32Array((W / .5) * (H / .5));
+  const STATIC = 5;                                   // owner id used for buildings in the collision map
+  const MS = W / 72, SZ = 1.3;                        // map layout spread and building size scale
+  let mapGroup = new THREE.Group(); scene.add(mapGroup);
+  let pads = [], ramps = [];
+
+  const windowTex = (() => {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    const g = c.getContext('2d'); g.fillStyle = '#0a0d1c'; g.fillRect(0, 0, 64, 64);
+    for (let y = 4; y < 64; y += 10) for (let x = 4; x < 64; x += 10) {
+      const lit = Math.random(); g.fillStyle = lit > .55 ? `rgba(170,200,255,${.18 + lit * .3})` : 'rgba(40,50,90,.5)';
+      g.fillRect(x, y, 6, 5);
+    }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+  })();
+
+  function buildMap() {
+    scene.remove(mapGroup); mapGroup = new THREE.Group(); scene.add(mapGroup);
+    const M = MAPS[settings.map], tint = new THREE.Color(M.tint);
+    occStatic.fill(0); occH.fill(0);
+    const GWl = W / .5, GHl = H / .5;
+    const mark = (test, h) => {
+      for (let cz = 0; cz < GHl; cz++) for (let cx = 0; cx < GWl; cx++) {
+        const x = cx * .5 - W / 2 + .25, z = cz * .5 - H / 2 + .25;
+        if (test(x, z)) { occStatic[cz * GWl + cx] = STATIC; occH[cz * GWl + cx] = h; }
+      }
+    };
+    const edgeMat = new THREE.LineBasicMaterial({ color: tint, transparent: true, opacity: .9 });
+    // layouts are drawn for a 72-wide arena: spread positions to fit this one, grow sizes a bit less so streets get wider
+    for (const [bx, bz, bw, bd, bh] of M.blocks) {
+      const cx = bx * MS, cz = bz * MS, w = bw * SZ, d = bd * SZ, h = bh * 1.4;
+      mark((x, z) => Math.abs(x - cx) < w / 2 + .3 && Math.abs(z - cz) < d / 2 + .3, h);
+      const tex = windowTex.clone(); tex.needsUpdate = true; tex.repeat.set(Math.max(1, Math.round(w / 2.5)), Math.max(1, Math.round(h / 2.5)));
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ map: h > 3.5 ? tex : null, color: h > 3.5 ? 0xffffff : 0x10142a }));
+      body.position.set(cx, h / 2, cz); mapGroup.add(body);
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry), edgeMat); edges.position.copy(body.position); mapGroup.add(edges);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(w + .1, .08, d + .1), new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: .55 }));
+      cap.position.set(cx, h, cz); mapGroup.add(cap);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(w + .3, .06, d + .3), new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: .5 }));
+      foot.position.set(cx, .03, cz); mapGroup.add(foot);
+    }
+    for (const [ppx, ppz, prad, ph] of M.pillars) {
+      const px = ppx * MS, pz = ppz * MS, rad = prad * SZ, h = ph * 1.4;
+      mark((x, z) => (x - px) ** 2 + (z - pz) ** 2 < (rad + .3) ** 2, h);
+      const tex = windowTex.clone(); tex.needsUpdate = true; tex.repeat.set(Math.round(rad * 2), Math.round(h / 2.5));
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, h, 32), new THREE.MeshBasicMaterial({ map: tex }));
+      body.position.set(px, h / 2, pz); mapGroup.add(body);
+      for (const y of [.05, h * .5, h]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(rad + .05, .06, 6, 48), new THREE.MeshBasicMaterial({ color: tint }));
+        ring.rotation.x = Math.PI / 2; ring.position.set(px, y, pz); mapGroup.add(ring);
+      }
+    }
+    // ramps
+    ramps = M.ramps.map(rp => ({ ...rp, x: rp.x * MS, z: rp.z * MS, len: rp.len * SZ }));
+    const rampMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .22, blending: THREE.AdditiveBlending, depthWrite: false });
+    const rampEdge = new THREE.LineBasicMaterial({ color: 0xffffff });
+    for (const rp of ramps) {
+      const grp = new THREE.Group();
+      const geo = new THREE.CylinderGeometry(.8, .8, rp.len, 20, 1, false, 0, Math.PI);
+      const hump = new THREE.Mesh(geo, rampMat); hump.rotation.z = Math.PI / 2; grp.add(hump);
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), rampEdge); e.rotation.z = Math.PI / 2; grp.add(e);
+      for (const s of [-1, 1]) {                        // warning stripes either side
+        const st = new THREE.Mesh(new THREE.PlaneGeometry(rp.len, .25), new THREE.MeshBasicMaterial({ color: tint }));
+        st.rotation.x = -Math.PI / 2; st.position.set(0, .02, s * 1.3); grp.add(st);
+      }
+      grp.scale.y = .7;
+      grp.position.set(rp.x, 0, rp.z);
+      if (rp.along === 'z') grp.rotation.y = Math.PI / 2;
+      mapGroup.add(grp);
+    }
+    buildPads(M.pads.map(([x, z]) => [x * MS, z * MS]));
+  }
+
+  // ---------- booster pads ----------
+  let padTex = null;
+  function buildPads(list) {
+    pads = list.map(([x, z]) => ({ x, z, ready: true, readyAt: 0 }));
+    if (!padTex) padTex = makePadTex();
+    for (const p of pads) {
+      p.mat = new THREE.MeshBasicMaterial({ map: padTex, color: new THREE.Color(PAD_COLOR), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(PAD_R * 2, PAD_R * 2), p.mat); m.rotation.x = -Math.PI / 2; m.position.set(p.x, .03, p.z); mapGroup.add(m);
+      p.beamMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(PAD_COLOR), transparent: true, opacity: .12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.5, 7, 24, 1, true), p.beamMat); beam.position.set(p.x, 3.5, p.z); mapGroup.add(beam);
+      p.mesh = m;
+    }
+  }
+  function makePadTex() {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d');
+    g.strokeStyle = '#fff'; g.lineWidth = 6; g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2); g.stroke();
+    g.lineWidth = 2; g.beginPath(); g.arc(64, 64, 48, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#fff';
+    for (const oy of [0, 30]) {
+      g.beginPath(); g.moveTo(64, 28 + oy); g.lineTo(98, 58 + oy); g.lineTo(84, 58 + oy); g.lineTo(64, 40 + oy);
+      g.lineTo(44, 58 + oy); g.lineTo(30, 58 + oy); g.closePath(); g.fill();
+    }
+    return new THREE.CanvasTexture(c);
+  }
+  function updatePads(t) {
+    for (const p of pads) {
+      if (!p.ready && gt >= p.readyAt && net.role !== 'guest') p.ready = true;
+      p.mat.opacity = p.ready ? .6 + .3 * Math.sin(t * 5) : .1;
+      p.beamMat.opacity = p.ready ? .1 + .05 * Math.sin(t * 5) : 0;
+      p.mesh.rotation.z = t * .6;
+    }
+  }
+
+  // ---------- trail geometry ----------
+  const geoWall = new THREE.BoxGeometry(1, WALL_H, .1); geoWall.translate(0, WALL_H / 2, 0);
+  const geoHalo = new THREE.BoxGeometry(1, WALL_H * 1.12, .36); geoHalo.translate(0, WALL_H * .56, 0);
+  const geoTop = new THREE.BoxGeometry(1, .06, .14); geoTop.translate(0, WALL_H, 0);
+  const MAXSEG = 9000;
+  const dummy = new THREE.Object3D();
+  const hiddenMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+
+  function buildBike(color) {
+    const c = new THREE.Color(color);
+    const g = new THREE.Group();
+    const dark = new THREE.MeshStandardMaterial({ color: 0x0c0e18, roughness: .3, metalness: .8 });
+    const glow = new THREE.MeshBasicMaterial({ color: c });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.15, .28, .3), dark); body.position.y = .36; g.add(body);
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(.4, .2, .26), dark); nose.position.set(.5, .44, 0); nose.rotation.z = -.35; g.add(nose);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(.42, .14, .2), new THREE.MeshBasicMaterial({ color: c.clone().lerp(new THREE.Color(0xffffff), .35) }));
+    canopy.position.set(.08, .55, 0); g.add(canopy);
+    for (const s of [-1, 1]) {
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.05, .04, .02), glow); stripe.position.set(0, .4, .16 * s); g.add(stripe);
+    }
+    const wheels = [];
+    for (const x of [-.42, .42]) {
+      const w = new THREE.Mesh(new THREE.TorusGeometry(.24, .07, 8, 24), glow); w.position.set(x, .27, 0); g.add(w);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(.17, .17, .16, 16), dark); hub.rotation.x = Math.PI / 2; hub.position.copy(w.position); g.add(hub);
+      // spokes so you can see the wheels spin
+      const sp = new THREE.Mesh(new THREE.BoxGeometry(.3, .03, .17), glow); sp.position.copy(w.position); g.add(sp);
+      wheels.push(sp);
+    }
+    const flameGeo = new THREE.ConeGeometry(.16, 1, 14, 1, true); flameGeo.rotateZ(Math.PI / 2); flameGeo.translate(-.5, 0, 0);
+    const flame = new THREE.Mesh(flameGeo, new THREE.MeshBasicMaterial({ color: c.clone().lerp(new THREE.Color(0xffffff), .5), transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false }));
+    flame.position.set(-.58, .4, 0); flame.visible = false; g.add(flame);
+    const brakeLight = new THREE.Mesh(new THREE.BoxGeometry(.04, .07, .26), new THREE.MeshBasicMaterial({ color: 0xff2a3a, transparent: true, opacity: .25 }));
+    brakeLight.position.set(-.6, .46, 0); g.add(brakeLight);
+    const light = new THREE.PointLight(c, 2.2, 9, 1.6); light.position.set(0, 1.2, 0); g.add(light);
+    g.rotation.order = 'YXZ';
+    g.scale.setScalar(1.35);
+    // headlight beam
+    const beamGeo = new THREE.ConeGeometry(.9, 5, 20, 1, true); beamGeo.rotateZ(Math.PI / 2); beamGeo.translate(2.9, 0, 0);
+    const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: c.clone().lerp(new THREE.Color(0xffffff), .6), transparent: true, opacity: .06, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    beam.position.set(.3, .42, 0); g.add(beam);
+    // spawn shield bubble
+    const bubble = new THREE.Mesh(new THREE.SphereGeometry(1.05, 24, 16), new THREE.MeshBasicMaterial({ color: c, wireframe: true, transparent: true, opacity: .35, blending: THREE.AdditiveBlending, depthWrite: false }));
+    bubble.position.y = .45; bubble.visible = false; g.add(bubble);
+    const slowRing = new THREE.Mesh(new THREE.TorusGeometry(.95, .045, 6, 40, Math.PI * 1.6), new THREE.MeshBasicMaterial({ color: 0xc77dff }));
+    slowRing.rotation.x = Math.PI / 2; slowRing.position.y = .55; slowRing.visible = false; g.add(slowRing);
+    g.userData = { flame, wheels, bubble, brakeLight, slowRing };
+    return g;
+  }
+
+  // light-wall texture: bright top edge, energy fading toward the floor, faint scan lines
+  const wallTex = (() => {
+    const c = document.createElement('canvas'); c.width = 8; c.height = 64;
+    const g = c.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, 0, 64);
+    grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(.08, 'rgba(255,255,255,.95)');
+    grad.addColorStop(.3, 'rgba(255,255,255,.6)'); grad.addColorStop(1, 'rgba(255,255,255,.22)');
+    g.fillStyle = grad; g.fillRect(0, 0, 8, 64);
+    g.fillStyle = 'rgba(0,0,0,.18)'; for (let y = 10; y < 64; y += 6) g.fillRect(0, y, 8, 2);
+    g.fillStyle = 'rgba(255,255,255,.9)'; g.fillRect(0, 61, 8, 3);
+    return new THREE.CanvasTexture(c);
+  })();
+
+  function buildRiderGfx(r) {
+    const col = new THREE.Color(r.color);
+    const matWall = new THREE.MeshBasicMaterial({ color: col, map: wallTex, transparent: true, opacity: .92, side: THREE.DoubleSide });
+    const matHalo = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .09, blending: THREE.AdditiveBlending, depthWrite: false });
+    const matTop = new THREE.MeshBasicMaterial({ color: col.clone().lerp(new THREE.Color(0xffffff), .6) });
+    r.trail = new THREE.Group();
+    r.inst = [geoWall, geoHalo, geoTop].map((g, i) => {
+      const m = new THREE.InstancedMesh(g, [matWall, matHalo, matTop][i], MAXSEG);
+      m.count = 0; m.frustumCulled = false; r.trail.add(m); return m;
+    });
+    r.live = [geoWall, geoHalo, geoTop].map((g, i) => {
+      const m = new THREE.Mesh(g, [matWall, matHalo, matTop][i]); r.trail.add(m); return m;
+    });
+    r.bike = buildBike(r.color);
+    r.shadow = new THREE.Mesh(new THREE.CircleGeometry(.8, 20), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: .5, depthWrite: false }));
+    r.shadow.rotation.x = -Math.PI / 2;
+    scene.add(r.trail, r.bike, r.shadow);
+  }
+
+  function placeSeg(obj, ax, az, bx, bz, mega) {
+    const len = Math.hypot(bx - ax, bz - az);
+    obj.position.set((ax + bx) / 2, 0, (az + bz) / 2);
+    obj.rotation.set(0, Math.atan2(-(bz - az), bx - ax), 0);
+    obj.scale.set(Math.max(.001, len + .06), mega ? MEGA_H / WALL_H : 1, mega ? 2.6 : 1);
+  }
+
+  // ---------- collision map ----------
+  const cellOf = (x, z) => {
+    const cx = Math.floor((x + W / 2) / CELL), cz = Math.floor((z + H / 2) / CELL);
+    return cx < 0 || cz < 0 || cx >= GW || cz >= GH ? -1 : cz * GW + cx;
+  };
+  function rasterSeg(r, a, b, k, clear) {
+    const len = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(len / .2));
+    const mega = b.mega, px = len ? -(b.z - a.z) / len * .4 : 0, pz = len ? (b.x - a.x) / len * .4 : 0;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+      for (const s of mega ? [-1, 0, 1] : [0]) {        // mega walls are thicker
+        const c = cellOf(x + px * s, z + pz * s);
+        if (c < 0) continue;
+        if (clear) { if (occOwner[c] === r.id + 1 && occSeg[c] === k) { occOwner[c] = 0; occTall[c] = 0; } }
+        else if (occOwner[c] !== STATIC) { occOwner[c] = r.id + 1; occSeg[c] = k; occTall[c] = mega ? 1 : 0; }
+      }
+    }
+  }
+  // is this spot blocked for rider r? (ignores r's own freshest wall right behind it)
+  function blockedFor(r, x, z) {
+    if (Math.abs(x) > W / 2 - .3 || Math.abs(z) > H / 2 - .3) return true;
+    const c = cellOf(x, z); if (c < 0) return true;
+    const o = occOwner[c];
+    if (!o) return false;
+    if (o === r.id + 1 && occSeg[c] >= r.segCount - 4) return false;
+    return true;
+  }
+
+  // ---------- trail building ----------
+  // segment k joins point k to point k+1 (absolute indexes); instance slots are a ring buffer
+  function commitSeg(r, a, b, k) {
+    const slot = k % MAXSEG;
+    let mtx = hiddenMatrix;
+    if (!a.air && !b.air) {
+      placeSeg(dummy, a.x, a.z, b.x, b.z, b.mega); dummy.updateMatrix(); mtx = dummy.matrix;
+      rasterSeg(r, a, b, k, false);
+    }
+    for (const m of r.inst) {
+      m.setMatrixAt(slot, mtx);
+      m.count = Math.min(MAXSEG, Math.max(m.count, slot + 1)); m.instanceMatrix.needsUpdate = true;
+    }
+    r.segCount = k + 1;
+  }
+  function trimTrail(r) {
+    const maxSegs = TRAILS[settings.trail].len / SEG_LEN;
+    while (r.pts.length - 1 > maxSegs) {
+      const a = r.pts[0], b = r.pts[1], k = r.ptBase;
+      if (!a.air && !b.air) rasterSeg(r, a, b, k, true);
+      for (const m of r.inst) { m.setMatrixAt(k % MAXSEG, hiddenMatrix); m.instanceMatrix.needsUpdate = true; }
+      r.pts.shift(); r.ptBase++;
+    }
+  }
+
+  // ---------- mystery boxes & power-ups ----------
+  const POWERS = {
+    ghost: { label: 'Ghost', desc: 'ride through light walls', t: 4 },
+    mega: { label: 'Mega trail', desc: 'tall, thick wall nobody can jump', t: 6 },
+    shield: { label: 'Shield', desc: 'survive one crash', t: 12 },
+    slow: { label: 'Slow-mo', desc: 'rivals at half speed', t: 3 },
+    wipe: { label: 'Wipe', desc: "erase every rival's wall" },
+  };
+  const POWER_KEYS = Object.keys(POWERS);
+  const BOX_COLOR = '#9ff7d8', MAX_BOXES = 6, BOX_EVERY = 4;
+  let boxes = [], boxTimer = 1, boxSeq = 0;
+  const boxGroup = new THREE.Group(); scene.add(boxGroup);
+  const boxTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = '#0b2a26'; g.fillRect(0, 0, 64, 64);
+    g.strokeStyle = BOX_COLOR; g.lineWidth = 4; g.strokeRect(3, 3, 58, 58);
+    g.fillStyle = BOX_COLOR; g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', 32, 35);
+    return new THREE.CanvasTexture(c);
+  })();
+  function spawnBoxes(DT) {
+    boxTimer -= DT;
+    if (boxTimer > 0 || boxes.length >= MAX_BOXES) return;
+    boxTimer = BOX_EVERY;
+    for (let i = 0; i < 40; i++) {
+      const x = (Math.random() - .5) * (W - 8), z = (Math.random() - .5) * (H - 8);
+      const c = cellOf(x, z); if (c < 0 || occOwner[c]) continue;
+      if (pads.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 16) || ramps.some(rp => (rp.x - x) ** 2 + (rp.z - z) ** 2 < 30)) continue;
+      if (riders.some(r => r.alive && (r.x - x) ** 2 + (r.z - z) ** 2 < 64)) continue;
+      if ([[1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6]].some(([dx, dz]) => { const cc = cellOf(x + dx, z + dz); return cc < 0 || occOwner[cc] === STATIC; })) continue;
+      addBox(x, z); return;
+    }
+  }
+  function addBox(x, z, id, quiet) {
+    const g = new THREE.Group();
+    const cube = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ map: boxTex }));
+    cube.add(new THREE.LineSegments(new THREE.EdgesGeometry(cube.geometry), new THREE.LineBasicMaterial({ color: 0xffffff })));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.9, 1.1, 32), new THREE.MeshBasicMaterial({ color: BOX_COLOR, transparent: true, opacity: .55, side: THREE.DoubleSide, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = .03;
+    g.add(cube, ring); g.position.set(x, 0, z); boxGroup.add(g);
+    boxes.push({ id: id ?? ++boxSeq, x, z, g, cube, t0: Math.random() * 6 });
+    if (!quiet) explode(x, .5, z, BOX_COLOR, 20, .3);
+  }
+  function updateBoxes(t) { for (const b of boxes) { b.cube.position.y = 1.15 + Math.sin(t * 2 + b.t0) * .2; b.cube.rotation.set(.5, t * 1.4 + b.t0, 0); } }
+  function clearBoxes() { for (const b of boxes) boxGroup.remove(b.g); boxes = []; boxTimer = 1; }
+  function takeBox(r, b) {
+    boxGroup.remove(b.g); boxes = boxes.filter(x => x !== b);
+    r.power = POWER_KEYS[Math.floor(Math.random() * POWER_KEYS.length)];
+    explode(b.x, 1, b.z, BOX_COLOR, 40, .45);
+    play('box', b.x, b.z);
+  }
+  function usePower(r) {
+    const p = r.power, P = POWERS[p]; r.power = null;
+    if (p === 'ghost') r.ghost = P.t;
+    if (p === 'mega') r.mega = P.t;
+    if (p === 'shield') { r.armor = true; r.armorT = P.t; }
+    if (p === 'slow') for (const o of riders) if (o !== r && o.alive) o.slowT = P.t;
+    if (p === 'wipe') for (const o of riders) if (o !== r && o.alive) wipeTrail(o);
+    addFeed(`${tag(r)} used <b>${P.label}</b>`, '');
+    play(p === 'slow' ? 'slow' : p === 'wipe' ? 'wipe' : 'power', r.x, r.z);
+    explode(r.x, .8, r.z, '#ffffff', 40, .4);
+  }
+  function wipeTrail(o) {
+    const step = Math.max(4, Math.ceil(o.pts.length / 25));
+    for (let i = 0; i < o.pts.length; i += step) explode(o.pts[i].x, .4, o.pts[i].z, o.color, 8, .15);
+    for (let i = 0; i < occOwner.length; i++) if (occOwner[i] === o.id + 1) { occOwner[i] = 0; occTall[i] = 0; }
+    const last = o.pts[o.pts.length - 1];
+    o.pts = [{ x: last.x, z: last.z, air: last.air }]; o.ptBase = 0; o.segCount = 0; o.epoch++;
+    for (const m of o.inst) m.count = 0;
+  }
+
+  // ---------- effects ----------
+  const bursts = [];
+  function explode(x, y, z, color, n = 160, power = 1) {
+    if (net.role === 'host') net.ev.push(['x', +x.toFixed(2), +y.toFixed(2), +z.toFixed(2), color, n, power]);
+    const pos = new Float32Array(n * 3), vel = [];
+    for (let i = 0; i < n; i++) {
+      pos.set([x, y, z], i * 3);
+      const a = Math.random() * Math.PI * 2, s = (2 + Math.random() * 9) * power;
+      vel.push([Math.cos(a) * s, (2 + Math.random() * 8) * power, Math.sin(a) * s]);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const m = new THREE.PointsMaterial({ color, size: .16, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false });
+    const p = new THREE.Points(g, m); scene.add(p);
+    bursts.push({ p, vel, life: 1.4, max: 1.4 });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.2, .6, 40), new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.set(x, .05, z); scene.add(ring);
+    bursts.push({ ring, life: .8, max: .8, grow: 10 * power, peak: .45 });
+  }
+  function updateBursts(dt) {
+    for (const b of bursts) {
+      b.life -= dt;
+      if (b.p) {
+        const a = b.p.geometry.attributes.position;
+        for (let i = 0; i < b.vel.length; i++) {
+          const v = b.vel[i]; v[1] -= 18 * dt;
+          let y = a.getY(i) + v[1] * dt; if (y < .02) { y = .02; v[1] *= -.35; v[0] *= .7; v[2] *= .7; }
+          a.setXYZ(i, a.getX(i) + v[0] * dt, y, a.getZ(i) + v[2] * dt);
+        }
+        a.needsUpdate = true; b.p.material.opacity = .8 * Math.max(0, b.life / b.max);
+      } else {
+        const s = 1 + (b.max - b.life) * b.grow; b.ring.scale.set(s, s, s); b.ring.material.opacity = Math.max(0, b.life / b.max) * (b.peak || 1);
+      }
+      if (b.life <= 0) { const o = b.p || b.ring; scene.remove(o); o.geometry.dispose(); o.material.dispose(); }
+    }
+    for (let i = bursts.length - 1; i >= 0; i--) if (bursts[i].life <= 0) bursts.splice(i, 1);
+  }
+
+  // ---------- game setup ----------
+  function makeRiders() {
+    for (const r of riders) scene.remove(r.trail, r.bike, r.shadow);
+    const two = settings.mode === 'duo';
+    riders = NAMES.map((n, i) => {
+      const watch = settings.mode === 'watch';
+      const r = { id: i, name: watch && i === 0 ? 'Nova' : settings.mode === 'online' && i === 0 ? (playerName || 'Host') : two && i < 2 ? 'P' + (i + 1) : n, color: COLORS[i], human: !watch && (i === 0 || (two && i === 1)),
+        score: 0, kills: 0, deaths: 0, crashes: 0, streak: 0, bestStreak: 0, killer: null, respawnAt: 0, shield: 0 };
+      buildRiderGfx(r);
+      const c = new THREE.Color(r.color); r.rgb = [c.r * 255, c.g * 255, c.b * 255];
+      return r;
+    });
+  }
+
+  // put a rider on the map, fresh trail, at (x, z) facing th
+  function placeRider(r, x, z, th) {
+    r.epoch = (r.epoch || 0) + 1;
+    const ex = x - Math.cos(th) * REAR, ez = z + Math.sin(th) * REAR;
+    Object.assign(r, {
+      x, z, th, vh: th, angVel: 0, speed: 0, steer: 0, alive: true, boost: 100, boosting: false,
+      wantBoost: 0, turbo: 0, air: false, y: 0, vy: 0, holdT: 0, jumpHeld: false, aiHold: 0,
+      suspY: 0, suspV: 0, shake: 0, jumpReq: false, jumpReadyAt: 0, aiTimer: 0, aiSteer: 0,
+      ghost: 0, mega: 0, slowT: 0, armor: false, armorT: 0, power: null, useReq: false,
+      kx: 0, kz: 0, shuntReq: 0, shuntT: 0, shuntReadyAt: 0, braking: false, aiBrake: false, lastHitBy: null, lastHitT: -9,
+      pts: [{ x: ex, z: ez, air: false }], ptBase: 0, segCount: 0, dying: 0, spin: 0,
+    });
+    for (const m of r.inst) m.count = 0;
+    r.trail.scale.y = 1; r.trail.visible = true; r.bike.visible = true; r.shadow.visible = true;
+    r.live.forEach(m => m.visible = false);
+  }
+
+  // respawn somewhere open: clear runway ahead, far from other riders
+  function respawn(r) {
+    let best = null, bestS = -1;
+    for (let i = 0; i < 80; i++) {
+      const x = (Math.random() - .5) * (W - 12), z = (Math.random() - .5) * (H - 10);
+      const th = Math.floor(Math.random() * 4) * Math.PI / 2 + (Math.random() - .5) * .5;
+      if (blockedFor(r, x, z)) continue;
+      let clear = 0;
+      for (let d = 1; d <= 14; d += .5) { if (blockedFor(r, x + fwdX(th) * d, z + fwdZ(th) * d)) break; clear = d; }
+      if (clear < 9) continue;
+      let near = 40;
+      for (const o of riders) if (o !== r && o.alive) near = Math.min(near, Math.hypot(o.x - x, o.z - z));
+      const s = near + clear;
+      if (s > bestS) { bestS = s; best = [x, z, th]; }
+    }
+    placeRider(r, ...(best || [0, 0, 0]));
+    r.speed = SPEED * .7; r.shield = SHIELD_T; r.killer = null;
+    explode(r.x, .3, r.z, r.color, 60, .5);
+  }
+
+  function resetRound() {
+    occOwner.set(occStatic); occTall.fill(0); clearBoxes();
+    const spawns = [[-28, 1.5, 0], [28, -1.5, Math.PI], [-1.5, -18, -Math.PI / 2], [1.5, 18, Math.PI / 2]].map(([x, z, th]) => [x * MS, z * MS, th]);
+    riders.forEach((r, i) => {
+      placeRider(r, ...spawns[i]);
+      r.keyL = r.keyR = r.keyU = r.keyD = false; r.boostKey = false; r.brakeKey = false; r.killer = null; r.shield = 0;
+    });
+    for (const p of pads) p.ready = true;
+    gt = 0; physAcc = 0;
+    updateRiders(0);
+  }
+
+  // ---------- AI ----------
+  const fwdX = th => Math.cos(th), fwdZ = th => -Math.sin(th);
+  function ray(r, ang, maxD) {
+    const fx = fwdX(ang), fz = fwdZ(ang), sx = r.x + fwdX(r.th) * FRONT, sz = r.z + fwdZ(r.th) * FRONT;
+    const px = -fz * .5, pz = fx * .5;                 // check a bike-wide lane, not a thin line
+    for (let d = .5; d <= maxD; d += .5) {
+      const x = sx + fx * d, z = sz + fz * d;
+      if (blockedFor(r, x, z) || blockedFor(r, x + px, z + pz) || blockedFor(r, x - px, z - pz)) return d;
+      for (const o of riders) {
+        if (o === r || !o.alive || o.air) continue;
+        if ((o.x - x) ** 2 + (o.z - z) ** 2 < 1.6) return d;
+        // where that rider will be by the time we get here
+        const t = Math.min(1.2, d / Math.max(4, r.speed)), px2 = o.x + fwdX(o.th) * o.speed * t, pz2 = o.z + fwdZ(o.th) * o.speed * t;
+        if ((px2 - x) ** 2 + (pz2 - z) ** 2 < 2.2) return d;
+      }
+    }
+    return maxD;
+  }
+  const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+  const AI_OFFS = [-1.3, -.9, -.6, -.35, -.15, 0, .15, .35, .6, .9, 1.3];
+
+  function think(r) {
+    const lv = { easy: { range: 9, react: .26, err: .12 }, normal: { range: 16, react: .12, err: .03 }, hard: { range: 26, react: .06, err: 0 } }[settings.level];
+    if (Math.random() < lv.err) { r.aiSteer = 0; return; }
+    const tgt = riders.filter(o => o !== r && o.alive).sort((a, b) => Math.hypot(a.x - r.x, a.z - r.z) - Math.hypot(b.x - r.x, b.z - r.z))[0];
+    let best = 0, bestS = -1e9, bestD = 0;
+    const range = lv.range * Math.max(1, r.speed / SPEED);   // look further ahead when going fast
+    for (const off of AI_OFFS) {
+      const ang = r.th + off, d = ray(r, ang, range);
+      let s = d - Math.abs(off) * 2.2;
+      if (settings.level !== 'easy') {
+        for (const p of pads) if (p.ready) {
+          const dd = Math.hypot(p.x - r.x, p.z - r.z);
+          if (dd < 16 && Math.abs(angDiff(Math.atan2(-(p.z - r.z), p.x - r.x), ang)) < .2 && d > dd) s += 5;
+        }
+        if (!r.power) for (const b of boxes) {           // go get mystery boxes
+          const dd = Math.hypot(b.x - r.x, b.z - r.z);
+          if (dd < 20 && Math.abs(angDiff(Math.atan2(-(b.z - r.z), b.x - r.x), ang)) < .22 && d > dd) s += 6;
+        }
+        if (tgt && d > 8) {
+          const ax = tgt.x + fwdX(tgt.th) * 6, az = tgt.z + fwdZ(tgt.th) * 6;
+          if (Math.abs(angDiff(Math.atan2(-(az - r.z), ax - r.x), ang)) < .25) s += 3.5;
+        }
+      }
+      s += Math.random() * .8;
+      if (s > bestS) { bestS = s; best = off; bestD = d; }
+    }
+    r.aiSteer = Math.max(-1, Math.min(1, -best / .35));
+    // boxed in: try to jump the wall ahead
+    const ahead = ray(r, r.th, range);
+    if (ahead < 3 && bestD < 4 && settings.level !== 'easy' && gt >= r.jumpReadyAt) {
+      const land = r.speed * .75 + 1;
+      const lx = r.x + fwdX(r.th) * land, lz = r.z + fwdZ(r.th) * land;
+      let flightClear = true;                         // never jump into a building
+      for (let d = 1; d < land; d += .5) { const c = cellOf(r.x + fwdX(r.th) * d, r.z + fwdZ(r.th) * d); if (c >= 0 && occOwner[c] === STATIC && occH[c] > 1.2) flightClear = false; }
+      if (flightClear && !blockedFor(r, lx, lz) && !blockedFor(r, lx + fwdX(r.th) * 1.5, lz + fwdZ(r.th) * 1.5)) { r.jumpReq = true; r.aiHold = MAX_HOLD; r.aiSteer = 0; }
+    }
+    // fire a held power-up when it would help
+    if (r.power && Math.random() < .5) {
+      const p = r.power, trapped = ahead < 3.5 && bestD < 4;
+      const near = riders.some(o => o !== r && o.alive && Math.hypot(o.x - r.x, o.z - r.z) < 18);
+      if (p === 'shield' || (p === 'ghost' && trapped) || ((p === 'mega' || p === 'slow') && near) ||
+          (p === 'wipe' && (trapped || riders.some(o => o !== r && o.alive && o.pts.length > 120)))) r.useReq = true;
+    }
+    // brake when boxed in and not jumping out of it
+    r.aiBrake = settings.level !== 'easy' && !r.jumpReq && ahead < 4 && bestD < 4.5;
+    // shunt: slam a rider running alongside, or dodge sideways out of a dead end
+    if (settings.level !== 'easy' && gt >= r.shuntReadyAt && !r.jumpReq) {
+      const fx = fwdX(r.th), fz = fwdZ(r.th);
+      for (const o of riders) {
+        if (o === r || !o.alive || o.air || o.shield > 0) continue;
+        const dx = o.x - r.x, dz = o.z - r.z, along = dx * fx + dz * fz, side = -dx * fz + dz * fx;
+        if (Math.abs(along) < 1.8 && Math.abs(side) > .9 && Math.abs(side) < 3.4 && Math.random() < (settings.level === 'hard' ? .7 : .35)) { r.shuntReq = Math.sign(side); break; }
+      }
+      if (!r.shuntReq && ahead < 2.6 && bestD < 3) {
+        const rightOpen = !blockedFor(r, r.x - fz * 2.3, r.z + fx * 2.3), leftOpen = !blockedFor(r, r.x + fz * 2.3, r.z - fx * 2.3);
+        if (rightOpen) r.shuntReq = 1; else if (leftOpen) r.shuntReq = -1;
+      }
+    }
+    r.wantBoost = settings.level !== 'easy' && ahead >= lv.range - .5 && r.boost > 60 && Math.random() < .05 ? 1 : Math.max(0, r.wantBoost - lv.react);
+  }
+
+  // ---------- simulation ----------
+  function physics(DT) {
+    gt += DT;
+    if (settings.rules === 'dm' && gt >= MATCH_LEN) { checkMatchEnd(); return; }
+    spawnBoxes(DT);
+    for (const r of riders) {
+      if (!r.alive) {
+        if (settings.rules === 'dm' && gt >= r.respawnAt) respawn(r);
+        continue;
+      }
+      // power-up timers run in real time; a slowed rider's own motion runs at half speed
+      for (const k of ['ghost', 'mega', 'slowT']) if (r[k] > 0) r[k] = Math.max(0, r[k] - DT);
+      if (r.armor && (r.armorT -= DT) <= 0) r.armor = false;
+      const dt = DT * (r.slowT > 0 ? .5 : 1);
+      for (const b of boxes) if ((b.x - r.x) ** 2 + (b.z - r.z) ** 2 < 2.6 && r.y < 3 && !r.power) { takeBox(r, b); break; }
+      if (r.useReq && r.power) usePower(r);
+      r.useReq = false;
+      if (r.shield > 0) r.shield = Math.max(0, r.shield - dt);
+      // inputs
+      if (r.human) {
+        const dx = (r.keyR ? 1 : 0) - (r.keyL ? 1 : 0), dz = (r.keyD ? 1 : 0) - (r.keyU ? 1 : 0);
+        // Overhead view: press the direction you want to go and the bike turns toward it
+        if (r.remote ? r.remoteTop : camMode() === 'top') r.steer = (dx || dz) ? Math.max(-1, Math.min(1, -angDiff(Math.atan2(-dz, dx), r.th) * 2.5)) : 0;
+        else r.steer = dx;
+      }
+      else {
+        r.aiTimer -= dt;
+        if (r.aiTimer <= 0) { r.aiTimer = { easy: .26, normal: .12, hard: .06 }[settings.level]; think(r); }
+        r.steer = r.aiSteer;
+      }
+      // jump: launch with upward speed; the suspension pre-loads and kicks
+      if (r.jumpReq && !r.air && gt >= r.jumpReadyAt) {
+        r.vy = JUMP_V + r.speed * .12; r.y = .001; r.air = true; r.holdT = 0; r.jumpReadyAt = gt + JUMP_CD;
+        r.suspV += 3;
+        explode(r.x, .1, r.z, r.color, 30, .35);
+        play('jump', r.x, r.z);
+      }
+      r.jumpReq = false;
+      // shunt: a sideways kick, thruster puff on the opposite side
+      if (r.shuntReq && gt >= r.shuntReadyAt) {
+        const s = r.shuntReq, fx = fwdX(r.th), fz = fwdZ(r.th);
+        r.kx += -fz * s * SHUNT_V; r.kz += fx * s * SHUNT_V;
+        r.shuntT = SHUNT_ACTIVE; r.shuntReadyAt = gt + SHUNT_CD;
+        explode(r.x + fz * s * .7, .45, r.z - fx * s * .7, r.color, 26, .3);
+        play('shunt', r.x, r.z);
+      }
+      r.shuntReq = 0;
+      if (r.shuntT > 0) r.shuntT -= dt;
+      if (!r.human) { r.jumpHeld = r.aiHold > 0; r.aiHold -= dt; }
+      if (r.air) {
+        const holding = r.jumpHeld && r.vy > 0 && r.holdT < MAX_HOLD;
+        if (holding) r.holdT += dt;
+        r.vy -= (holding ? HOLD_GRAVITY : GRAVITY) * dt;
+        r.y += r.vy * dt;
+        if (r.y <= 0) {                                   // touchdown
+          const impact = -r.vy;
+          r.y = 0; r.vy = 0; r.air = false;
+          r.suspV -= impact * .55;                        // spring takes the hit
+          r.speed *= .94;
+          r.shake = Math.min(.5, impact * .045);
+          if (impact > 6) explode(r.x, .1, r.z, r.color, Math.round(impact * 5), .3);
+          if (impact > 4) play('land', r.x, r.z);
+        }
+      }
+      // suspension spring
+      r.suspV += (-SUSP_K * r.suspY - SUSP_C * r.suspV) * dt;
+      r.suspY += r.suspV * dt;
+      r.shake = Math.max(0, r.shake - dt * 1.8);
+      // boost
+      const wants = r.human ? r.boostKey : r.wantBoost > 0;
+      if (r.turbo > 0) { r.turbo -= dt; r.boosting = true; }
+      else {
+        r.boosting = wants && r.boost > 0;
+        r.boost = r.boosting ? Math.max(0, r.boost - 48 * dt) : Math.min(100, r.boost + 7 * dt);
+      }
+      // brake: down/S in rider views (X anywhere); bites hard and lets you turn much tighter
+      r.braking = !r.air && (r.human ? (r.brakeKey || (!(r.remote ? r.remoteTop : camMode() === 'top') && r.keyD)) : r.aiBrake);
+      if (r.braking) r.boosting = false;
+      const target = r.braking ? BRAKE_SPEED : r.turbo > 0 ? TURBO_SPEED : r.boosting ? BOOST_SPEED : SPEED;
+      r.speed += Math.sign(target - r.speed) * Math.min(Math.abs(target - r.speed), (target > r.speed ? ACCEL * 1.6 : r.braking ? BRAKE_DECEL : ACCEL) * dt);
+      // steering: turn rate eases in and out; a little less grip at high speed and in the air
+      const ST = STEER[settings.steer];
+      const grip = (r.air ? .35 : 1) * (1 - ST.speedLoss * Math.max(0, r.speed - SPEED) / 40);
+      r.angVel += (-r.steer * ST.rate * grip * (r.braking ? 1.6 : 1) - r.angVel) * Math.min(1, ST.resp * dt);
+      r.th += r.angVel * dt;
+      // travel direction trails the nose a little (less grip when boosting, none to speak of in the air) = drift
+      const g = r.air ? .6 : (r.boosting ? ST.boostGrip : ST.grip);
+      r.vh += angDiff(r.th, r.vh) * Math.min(1, g * dt);
+      r.speed -= Math.abs(angDiff(r.th, r.vh)) * ST.scrub * dt;   // sliding scrubs speed
+      r.x += fwdX(r.vh) * r.speed * dt; r.z += fwdZ(r.vh) * r.speed * dt;
+      // sideways knock from shunts (yours or someone else's), dies away quickly
+      r.x += r.kx * dt; r.z += r.kz * dt;
+      const kd = Math.exp(-KNOCK_DECAY * dt); r.kx *= kd; r.kz *= kd;
+      // lay wall from the rear of the bike
+      const ex = r.x - fwdX(r.th) * REAR, ez = r.z - fwdZ(r.th) * REAR;
+      const last = r.pts[r.pts.length - 1];
+      if (Math.hypot(ex - last.x, ez - last.z) >= SEG_LEN) {
+        r.pts.push({ x: ex, z: ez, air: r.air, mega: r.mega > 0 });
+        const n = r.pts.length;
+        commitSeg(r, r.pts[n - 2], r.pts[n - 1], r.ptBase + n - 2);
+        trimTrail(r);
+      }
+      // booster pads
+      if (!r.air) for (const p of pads) if (p.ready && (p.x - r.x) ** 2 + (p.z - r.z) ** 2 < PAD_R * PAD_R) {
+        p.ready = false; p.readyAt = gt + PAD_RESPAWN; r.turbo = TURBO_T; r.boost = 100;
+        explode(p.x, .2, p.z, PAD_COLOR, 70, .6);
+        play('pad', p.x, p.z);
+      }
+      // ramps launch you (free, no jump charge used)
+      if (!r.air && gt - (r.lastRamp ?? -9) > .5) for (const rp of ramps) {
+        const along = rp.along === 'x' ? Math.abs(r.x - rp.x) : Math.abs(r.z - rp.z);
+        const across = rp.along === 'x' ? Math.abs(r.z - rp.z) : Math.abs(r.x - rp.x);
+        if (along < rp.len / 2 && across < .7) {
+          r.vy = 6 + r.speed * .32; r.y = .001; r.air = true; r.holdT = MAX_HOLD; r.lastRamp = gt; r.suspV += 2.5;
+          break;
+        }
+      }
+    }
+    // collisions: work out what each rider hit, so the right rider gets the kill
+    const dead = new Map();
+    for (const r of riders) {
+      if (!r.alive) continue;
+      const fx = r.x + fwdX(r.th) * FRONT, fz = r.z + fwdZ(r.th) * FRONT;
+      if (r.air) {                                       // airborne: clear trails, but not the arena edge or a building taller than you
+        const c = cellOf(fx, fz);
+        if (Math.abs(r.x) > W / 2 - .3 || Math.abs(r.z) > H / 2 - .3) dead.set(r, { cause: 'edge' });
+        else if (c >= 0 && occOwner[c] === STATIC && occH[c] > r.y - .2) dead.set(r, { cause: 'building' });
+        // mega walls are too tall to jump
+        else if (c >= 0 && occOwner[c] > 0 && occOwner[c] <= 4 && occOwner[c] !== r.id + 1 && occTall[c] && r.y < MEGA_H - .2 && !(r.ghost > 0) && !(r.shield > 0))
+          dead.set(r, { cause: 'trail', killer: riders[occOwner[c] - 1] });
+        continue;
+      }
+      const hit = hitWho(r, fx, fz) || hitWho(r, r.x, r.z);
+      if (hit) dead.set(r, hit);
+      if (r.shield > 0 || r.ghost > 0) continue;
+      for (const o of riders) {
+        if (o === r || !o.alive || o.air || o.shield > 0 || o.ghost > 0 || o.id < r.id) continue;   // each pair once
+        const dx = o.x - r.x, dz = o.z - r.z, d2 = dx * dx + dz * dz;
+        if ((r.shuntT > 0 || o.shuntT > 0) && d2 < 2.8) {  // a shunt connects: knock them aside instead of a crash
+          const d = Math.sqrt(d2) || 1, nx = dx / d, nz = dz / d;
+          if (r.shuntT > 0) { o.kx += nx * 15; o.kz += nz * 15; o.lastHitBy = r; o.lastHitT = gt; r.kx -= nx * 3; r.kz -= nz * 3; r.shuntT = 0; }
+          if (o.shuntT > 0) { r.kx -= nx * 15; r.kz -= nz * 15; r.lastHitBy = o; r.lastHitT = gt; o.kx += nx * 3; o.kz += nz * 3; o.shuntT = 0; }
+          explode((r.x + o.x) / 2, .5, (r.z + o.z) / 2, '#ffffff', 40, .35);
+          r.shake = Math.max(r.shake, .35); o.shake = Math.max(o.shake, .35);
+        } else if (d2 < 1.1) {
+          dead.set(r, { cause: 'headon', other: o }); dead.set(o, { cause: 'headon', other: r });
+        }
+      }
+    }
+    for (const [r, hit] of dead) crash(r, hit);
+    if (dead.size && settings.rules === 'classic') checkRound();
+    if (dead.size && settings.rules === 'dm') checkMatchEnd();
+  }
+
+  function hitWho(r, x, z) {
+    if (Math.abs(x) > W / 2 - .3 || Math.abs(z) > H / 2 - .3) return { cause: 'edge' };
+    const c = cellOf(x, z); if (c < 0) return { cause: 'edge' };
+    const o = occOwner[c];
+    if (!o) return null;
+    if (o === STATIC) return { cause: 'building' };
+    if (r.shield > 0 || r.ghost > 0) return null;        // spawn shield or Ghost passes through light walls
+    if (o === r.id + 1) return occSeg[c] >= r.segCount - 4 ? null : { cause: 'own' };
+    return { cause: 'trail', killer: riders[o - 1] };
+  }
+
+  const tag = r => `<b style="color:${r.color}">${r.name}</b>`;
+  function crash(r, hit = {}) {
+    if (!r.alive) return;
+    if (r.armor) {                                      // Shield power-up soaks one crash
+      r.armor = false; r.shield = 1.2;
+      if (hit.cause === 'building' || hit.cause === 'edge') {   // bounce back and turn around
+        r.x -= fwdX(r.th) * 1.6; r.z -= fwdZ(r.th) * 1.6;
+        r.x = Math.max(-W / 2 + 1.2, Math.min(W / 2 - 1.2, r.x)); r.z = Math.max(-H / 2 + 1.2, Math.min(H / 2 - 1.2, r.z));
+        r.th += Math.PI; r.vh = r.th; r.angVel = 0; r.speed = SPEED * .5; r.kx = r.kz = 0;
+      }
+      explode(r.x, .6, r.z, '#ffffff', 60, .45);
+      addFeed(r.name === 'You' ? `<b style="color:${r.color}">Your</b> shield took the hit` : `${tag(r)}’s shield took the hit`, '');
+      return;
+    }
+    r.alive = false; r.dying = 1; r.air = false; r.shield = 0;
+    r.power = null; r.ghost = r.mega = r.slowT = 0;
+    for (let i = 0; i < occOwner.length; i++) if (occOwner[i] === r.id + 1) { occOwner[i] = 0; occTall[i] = 0; }
+    const p = r.bike.position;
+    explode(p.x + fwdX(r.th) * .6, p.y + .5, p.z + fwdZ(r.th) * .6, r.color);
+    play('crash', p.x, p.z);
+    r.bike.visible = false; r.shadow.visible = false; r.bike.userData.bubble.visible = false;
+    r.live.forEach(m => m.visible = false);
+    r.keyL = r.keyR = false;
+    // scoring
+    const dm = settings.rules === 'dm';
+    r.streakAtDeath = r.streak; r.deaths++; r.streak = 0; r.killer = null;
+    r.respawnAt = gt + RESPAWN_T;
+    // shunted into something in the last 2.5 s? the shunter gets the kill
+    if (!hit.killer && hit.cause !== 'headon' && r.lastHitBy && r.lastHitBy !== r && gt - r.lastHitT < SHUNT_CREDIT)
+      hit = { ...hit, killer: r.lastHitBy, shunted: true };
+    const k = hit.killer;
+    if (k && k !== r) {
+      k.kills++; k.streak++; k.bestStreak = Math.max(k.bestStreak, k.streak);
+      if (dm) k.score++;
+      r.killer = k;
+      const into = { own: 'their own wall', building: 'a building', edge: 'the arena wall', trail: 'a wall' }[hit.cause] || 'a wall';
+      addFeed(hit.shunted ? `${tag(k)} shunted ${tag(r)} into ${into}` : `${tag(k)} cut off ${tag(r)}`, dm ? '+1' : '');
+      r.deathMsg = hit.shunted ? `<span style="color:${k.color}">${k.name}</span> shunted you into ${into}` : `<span style="color:${k.color}">${k.name}</span> cut you off`;
+      onKill(k, r);
+      r.lastKiller = k;
+    } else if (hit.cause === 'headon') {
+      if (r.id < hit.other.id) addFeed(`${tag(r)} and ${tag(hit.other)} hit head-on`, '');
+      r.killer = hit.other;
+      r.deathMsg = `Head-on with <span style="color:${hit.other.color}">${hit.other.name}</span>`;
+    } else {
+      r.crashes++;
+      if (dm) r.score--;
+      const what = { own: 'hit their own wall', building: 'hit a building', edge: 'hit the arena wall' }[hit.cause] || 'crashed';
+      addFeed(`${tag(r)} ${what}`, dm ? '−1' : '');
+      r.deathMsg = 'You ' + what.replace('their own', 'your own');
+    }
+    // kill-cam: the camera circles the crash for a moment; solo play also drops into slow motion
+    r.deathT = gt; r.deathX = p.x; r.deathZ = p.z; r.spec = null;
+    if (r.human && settings.mode === 'solo') slowMoUntil = clock + .9;
+    if (r.human) play('death', null, null, r.id);
+    if (k && k !== r && k.human) play('kill', null, null, k.id);
+    renderScores();
+  }
+
+  // ---------- streaks & callouts ----------
+  let firstBlood = false;
+  const STREAKS = { 3: 'Killing spree', 5: 'Rampage', 8: 'Unstoppable', 12: 'Legendary' };
+  function onKill(k, victim) {
+    const dm = settings.rules === 'dm', calls = [];
+    k.multi = gt - (k.lastKillT ?? -9) < 4 ? (k.multi || 1) + 1 : 1; k.lastKillT = gt;
+    if (!firstBlood) { firstBlood = true; calls.push('First blood'); }
+    if (k.multi === 2) calls.push('Double kill'); else if (k.multi === 3) calls.push('Triple kill'); else if (k.multi >= 4) calls.push('Multi kill');
+    if (k.lastKiller === victim) { calls.push('Revenge'); k.lastKiller = null; }
+    if (victim.streakAtDeath >= 3) calls.push('Shutdown');
+    const sname = STREAKS[k.streak];
+    if (sname) {
+      calls.push(sname);
+      if (dm) k.score++;                                 // streak bonus point
+      addFeed(`${k.name === 'You' ? tag(k) + ' are' : tag(k) + ' is'} on a ${sname.toLowerCase()}`, dm ? '+1 bonus' : '');
+    }
+    if (calls.length && k.human) callFor(k.id, calls, k.color, sname && dm);
+    if (calls.length && k.human) play('streak', null, null, k.id);
+  }
+  const calloutEl = document.getElementById('callout');
+  let calloutTimer = 0;
+  function showCallout(calls, color, bonus) {
+    calloutEl.innerHTML = calls.map((c, i) => `<div class="${i === calls.length - 1 ? 'big' : ''}" style="color:${color}">${c}</div>`).join('') + (bonus ? '<small>+1 bonus</small>' : '');
+    calloutEl.hidden = false; calloutEl.classList.remove('pop'); void calloutEl.offsetWidth; calloutEl.classList.add('pop');
+    clearTimeout(calloutTimer); calloutTimer = setTimeout(() => calloutEl.hidden = true, 2200);
+  }
+
+  function checkMatchEnd() {
+    if (state !== 'play') return;
+    const top = riders.find(r => r.score >= settings.target);
+    if (top || gt >= MATCH_LEN) {
+      state = 'between';
+      renderScores();
+      setTimeout(() => showEnd(ranked()[0]), 1300);
+    }
+  }
+  const ranked = () => riders.slice().sort((a, b) => b.score - a.score || b.kills - a.kills || a.deaths - b.deaths);
+
+  // ---------- kill feed & scoreboard ----------
+  const feedEl = document.getElementById('feed');
+  function addFeed(html, pts) {
+    if (net.role === 'host') net.ev.push(['f', html, pts]);
+    const d = document.createElement('div'); d.className = 'kf';
+    d.innerHTML = html + (pts ? `<span class="pts">${pts}</span>` : '');
+    feedEl.prepend(d);
+    while (feedEl.children.length > 5) feedEl.lastChild.remove();
+    setTimeout(() => d.classList.add('old'), 4500);
+    setTimeout(() => d.remove(), 5000);
+  }
+  function boardHtml() {
+    const dm = settings.rules === 'dm';
+    return `<table class="sb"><thead><tr><th>Rider</th><th>${dm ? 'Score' : 'Rounds'}</th><th>Kills</th><th>Deaths</th><th>Crashes</th><th>Best streak</th></tr></thead><tbody>` +
+      ranked().map(r => `<tr><td class="name"><i style="background:${r.color};box-shadow:0 0 8px ${r.color}"></i>${r.name}</td><td class="score">${r.score}</td><td>${r.kills}</td><td>${r.deaths}</td><td>${r.crashes}</td><td>${r.bestStreak}</td></tr>`).join('') +
+      '</tbody></table>';
+  }
+  const boardEl = document.getElementById('board');
+  function showBoard(on) {
+    boardEl.hidden = !on || !(state === 'play' || state === 'paused' || state === 'between');
+    if (!boardEl.hidden) boardEl.innerHTML = boardHtml();
+  }
+
+  function checkRound() {
+    if (state !== 'play') return;
+    const alive = riders.filter(r => r.alive);
+    if (alive.length > 1) return;
+    state = 'between';
+    const w = alive[0];
+    if (w) w.score++;
+    roundMsg = w ? (w.name === 'You' ? 'You take the round' : `${w.name} takes the round`) : 'Everyone crashed';
+    const champ = riders.find(r => r.score >= WIN_SCORE);
+    renderScores();
+    setTimeout(() => champ ? showEnd(champ) : showRound(w), 1100);
+  }
+
+  // ---------- per-frame visuals ----------
+  function updateRiders(dt) {
+    for (const r of riders) {
+      if (r.dying) {
+        r.dying = Math.max(0, r.dying - dt * 1.6);
+        r.trail.scale.y = r.dying; if (!r.dying) r.trail.visible = false;
+      }
+      if (!r.alive) continue;
+      const y = r.y;
+      // nose follows the flight path; suspension dips and rebounds after landing
+      const pitch = r.air ? Math.atan2(r.vy, Math.max(6, r.speed)) * .5 : -r.suspV * .012;
+      r.bike.position.set(r.x, y + r.suspY * .6, r.z);
+      r.shadow.position.set(r.x, .02, r.z);
+      const ss = Math.max(.3, 1 - y / 4); r.shadow.scale.set(ss, ss, ss); r.shadow.material.opacity = .5 * ss;
+      r.bike.rotation.y = r.th;
+      const sideKick = -r.kx * fwdZ(r.th) + r.kz * fwdX(r.th);            // sideways knock speed (+ = to the right)
+      r.bike.rotation.x = Math.max(-.7, Math.min(.7, -r.angVel * .22 + sideKick * .04));   // lean into turns and shunts
+      const bl = r.bike.userData.brakeLight;
+      bl.material.opacity = r.braking ? 1 : .25; bl.scale.set(1, r.braking ? 1.4 : 1, 1);
+      r.bike.rotation.z = pitch;
+      r.spin -= r.speed * dt * 3;
+      for (const w of r.bike.userData.wheels) w.rotation.z = r.spin;
+      const fl = r.bike.userData.flame;
+      fl.visible = r.boosting;
+      if (r.boosting) { const k = (r.turbo > 0 ? 1.7 : 1.1) * (.8 + Math.random() * .4); fl.scale.set(k, 1, 1); }
+      const bub = r.bike.userData.bubble;              // spawn shield: flickers faster as it runs out
+      bub.visible = r.shield > 0 && (r.shield > .8 || Math.sin(clock * 40) > 0);
+      bub.rotation.y += dt * 1.5;
+      // live wall from the last sample to the bike's rear
+      const last = r.pts[r.pts.length - 1];
+      const ex = r.x - fwdX(r.th) * REAR, ez = r.z - fwdZ(r.th) * REAR;
+      const show = !r.air && !last.air;
+      r.live.forEach(m => { m.visible = show; if (show) placeSeg(m, last.x, last.z, ex, ez, r.mega > 0); });
+      // power-up looks: ghost = see-through bike, slow-mo = violet ring
+      const ghostly = r.ghost > 0;
+      if (ghostly !== r.wasGhost) {
+        r.wasGhost = ghostly;
+        r.bike.traverse(o => { if (o.isMesh && o !== r.bike.userData.bubble) { o.material.transparent = true; o.material.opacity = ghostly ? .3 : (o.userData.baseOp ?? (o.userData.baseOp = o.material.opacity)); } });
+      }
+      r.bike.userData.slowRing.visible = r.slowT > 0;
+      r.bike.userData.slowRing.rotation.z += dt * 4;
+      if (r.armor) { const bub = r.bike.userData.bubble; bub.visible = true; bub.material.color.set(0xffffff); }
+      else r.bike.userData.bubble.material.color.set(r.color);
+    }
+  }
+
+  // ---------- cameras ----------
+  const views = [0, 1].map(() => ({ cam: new THREE.PerspectiveCamera(70, 1, .05, 400), pos: new THREE.Vector3(0, 60, 40), look: new THREE.Vector3() }));
+  let orbitT = 0;
+  const tp = new THREE.Vector3(), tl = new THREE.Vector3();
+
+  function aimView(v, r, aspect, dt) {
+    let fov = 70, rate = 8;
+    const mode = camMode();
+    if (state === 'menu' || state === 'over') {
+      orbitT += dt * .12;
+      tp.set(Math.cos(orbitT) * 92, 40, Math.sin(orbitT) * 66); tl.set(0, 0, 0); fov = 60; rate = 3;
+    } else if (r && !r.alive && settings.rules === 'dm' && gt - (r.deathT ?? -9) < KILLCAM_T) {
+      // kill-cam: slow circle around the wreck
+      const a = r.th + Math.PI + (gt - r.deathT) * 1.1;
+      tp.set(r.deathX + Math.cos(a) * 7, 3.4, r.deathZ - Math.sin(a) * 7); tl.set(r.deathX, .6, r.deathZ); fov = 55; rate = 4;
+    } else if (r && r.alive && mode !== 'top') {
+      const fx = fwdX(r.th), fz = fwdZ(r.th), rx = -fz, rz = fx, p = r.bike.position, y = p.y;
+      if (mode === 'chase') { tp.set(p.x - fx * 6, 4.2 + y * .6, p.z - fz * 6); tl.set(p.x + fx * 5, y * .5, p.z + fz * 5); }
+      else if (mode === 'close') { tp.set(p.x - fx * 3.2, 1.7 + y, p.z - fz * 3.2); tl.set(p.x + fx * 6, .8 + y * .7, p.z + fz * 6); fov = 75; rate = 14; }
+      else if (mode === 'drone') { tp.set(p.x - fx * 10, 12, p.z - fz * 10); tl.set(p.x + fx * 7, 0, p.z + fz * 7); fov = 62; rate = 5; }
+      else if (mode === 'cockpit') { tp.set(p.x + fx * .9, y + 1.0, p.z + fz * .9); tl.set(p.x + fx * 14, y * .6 + .7, p.z + fz * 14); fov = 82; rate = 40; }
+      else if (mode === 'side') { tp.set(p.x + rx * 6.5 - fx * 1.5, 1.8 + y * .5, p.z + rz * 6.5 - fz * 1.5); tl.set(p.x + fx * 1.5, .6 + y * .8, p.z + fz * 1.5); fov = 60; rate = 6; }
+      fov += (r.speed - SPEED) * 1.4;
+    } else {
+      const d = Math.max(H, (W + 2) / (1.15 * aspect));
+      tp.set(0, d * .9, d * .5); tl.set(0, 0, 1.5); fov = 60; rate = 3;
+    }
+    const k = 1 - Math.exp(-dt * rate);
+    v.pos.lerp(tp, k); v.look.lerp(tl, k);
+    v.cam.fov += (fov - v.cam.fov) * Math.min(1, dt * 4);
+    v.cam.aspect = aspect; v.cam.position.copy(v.pos);
+    if (r && r.shake > 0 && state === 'play') {           // landing shake
+      const s = r.shake * .5; v.cam.position.x += (Math.random() - .5) * s; v.cam.position.y += (Math.random() - .5) * s;
+    }
+    v.cam.lookAt(v.look);
+    // camera rolls a touch with the bike's lean for that riding feel
+    if (r && r.alive && (mode === 'cockpit' || mode === 'close') && state === 'play') v.cam.rotateZ(r.angVel * (mode === 'cockpit' ? .1 : .05));
+    v.cam.updateProjectionMatrix();
+  }
+
+  // while you wait to respawn, the camera follows whoever got you
+  // whom a view should follow: yourself; while you're down, whoever got you (or the rider you picked with ← →);
+  // in Watch bots mode, the rider being watched
+  let watchIdx = 0;
+  const KILLCAM_T = 1.6;
+  function viewTarget(r) {
+    if (settings.mode === 'watch') {
+      for (let i = 0; i < riders.length; i++) { const c = riders[(watchIdx + i) % riders.length]; if (c.alive) return c; }
+      return riders[watchIdx];
+    }
+    if (!r || r.alive || settings.rules !== 'dm') return r;
+    if (gt - (r.deathT ?? -9) < KILLCAM_T) return r;      // kill-cam first
+    if (r.spec != null && riders[r.spec].alive) return riders[r.spec];
+    if (r.killer && r.killer.alive && r.killer !== r) return r.killer;
+    return riders.find(o => o !== r && o.alive) || r;
+  }
+  function cycleSpec(r, dir) {
+    const alive = riders.filter(o => o !== r && o.alive); if (!alive.length) return;
+    const cur = viewTarget(r), i = alive.indexOf(cur);
+    r.spec = alive[(i + dir + alive.length) % alive.length].id;
+  }
+  function cycleWatch(dir) {
+    const alive = riders.filter(o => o.alive); if (!alive.length) return;
+    const i = alive.indexOf(viewTarget(null));
+    watchIdx = alive[(i + dir + alive.length) % alive.length].id;
+  }
+
+  function renderView(i, x, y, w, h, dt, glow) {
+    const r = riders[i === 0 ? meIdx : i];
+    aimView(views[i], viewTarget(r), w / h, dt);
+    const hideOwn = r && r.alive && camMode() === 'cockpit' && (state === 'play' || state === 'countdown');
+    if (hideOwn) r.bike.visible = false;
+    renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h);
+    if (glow) { renderPass.camera = views[i].cam; composer.render(dt); }
+    else renderer.render(scene, views[i].cam);
+    if (hideOwn) r.bike.visible = true;
+  }
+
+  function renderViews(dt) {
+    const w = stage.clientWidth, h = stage.clientHeight;
+    const split = settings.mode === 'duo' && (state === 'play' || state === 'countdown' || state === 'between' || state === 'paused');
+    divider.hidden = !split;
+    if (!split) { renderView(0, 0, 0, w, h, dt, true); return; }
+    const side = w >= h;
+    const rects = side ? [[0, 0, w / 2, h], [w / 2, 0, w / 2, h]] : [[0, h / 2, w, h / 2], [0, 0, w, h / 2]];
+    Object.assign(divider.style, side ? { left: w / 2 - 1 + 'px', top: 0, width: '2px', height: '100%' } : { top: h / 2 - 1 + 'px', left: 0, height: '2px', width: '100%' });
+    rects.forEach(([x, y, rw, rh], i) => renderView(i, x, y, rw, rh, dt));
+  }
+
+  let camLabelTimer = 0;
+  function setCam(i) {
+    camIdx = (i + CAMS.length) % CAMS.length;
+    camLabel.textContent = 'Camera: ' + CAMS[camIdx].label + ' (' + (camIdx + 1) + '/' + CAMS.length + ')';
+    camLabel.classList.remove('fade');
+    clearTimeout(camLabelTimer); camLabelTimer = setTimeout(() => camLabel.classList.add('fade'), 1300);
+  }
+
+  function drawMini() {
+    const d = mimg.data;
+    for (let i = 0; i < GW * GH; i++) {
+      const o = occOwner[i], j = i * 4;
+      if (o) { const c = o === STATIC ? [62, 74, 124] : riders[o - 1].rgb; d[j] = c[0]; d[j + 1] = c[1]; d[j + 2] = c[2]; d[j + 3] = 255; }
+      else { d[j] = 10; d[j + 1] = 12; d[j + 2] = 28; d[j + 3] = 200; }
+    }
+    const dot = (x, z, rgb, rad) => {
+      for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) {
+        const c = cellOf(x + dx * CELL, z + dz * CELL); if (c < 0) continue;
+        const j = c * 4; d[j] = rgb[0]; d[j + 1] = rgb[1]; d[j + 2] = rgb[2]; d[j + 3] = 255;
+      }
+    };
+    for (const p of pads) if (p.ready) dot(p.x, p.z, [140, 130, 80], 1);
+    for (const b of boxes) dot(b.x, b.z, [159, 247, 216], 1);
+    for (const r of riders) if (r.alive) dot(r.x, r.z, [255, 255, 255], 1);
+    mctx.putImageData(mimg, 0, 0);
+  }
+
+  // ---------- UI ----------
+  function renderScores() {
+    scoresEl.innerHTML = riders.map(r => `
+      <div class="chip ${!r.alive && state === 'play' ? 'out' : ''}">
+        <i style="background:${r.color};box-shadow:0 0 8px ${r.color}"></i>${r.name}
+        <b>${r.score}</b>
+        ${isLocal(r) ? `<span class="boost"><div id="bm${r.id}" style="background:${r.color}"></div></span><span class="jd" id="jd${r.id}">JUMP</span><span class="jd" id="sd${r.id}">SHUNT</span>` : ''}
+      </div>`).join('');
+  }
+  function updateHud() {
+    for (const r of riders) if (isLocal(r)) {
+      const m = document.getElementById('bm' + r.id); if (m) m.style.width = (r.turbo > 0 ? 100 : r.boost) + '%';
+      const j = document.getElementById('jd' + r.id); if (j) j.classList.toggle('ready', r.alive && gt >= r.jumpReadyAt);
+      const sh = document.getElementById('sd' + r.id); if (sh) sh.classList.toggle('ready', r.alive && gt >= r.shuntReadyAt);
+    }
+    // power-up slot(s) and active effects for human riders
+    const humans = riders.filter(r => isLocal(r) && r.alive);
+    const duo = settings.mode === 'duo';
+    powerEl.hidden = !humans.length;
+    powerEl.innerHTML = humans.map(r => {
+      const key = duo ? (r.id === 0 ? 'F' : ';') : 'F', who = duo ? `${r.name} ` : '';
+      const act = [['ghost', r.ghost], ['mega', r.mega], ['slow', 0], ['shield', r.armor ? r.armorT : 0]].filter(([, t]) => t > 0)
+        .map(([k, t]) => `<span class="pslot active"><span class="nm">${POWERS[k].label}</span><span class="tm">${t.toFixed(1)} s</span></span>`).join('');
+      const held = r.power ? `<span class="pslot">${who}<kbd>${key}</kbd><span class="nm">${POWERS[r.power].label}</span><span class="tm">${POWERS[r.power].desc}</span></span>`
+        : `<span class="pslot empty">${who}Grab a <span style="color:#9ff7d8">?</span> box for a power-up</span>`;
+      return held + act;
+    }).join('');
+    slowEl.hidden = !riders.some(r => isLocal(r) && r.alive && r.slowT > 0);
+    const mine = me();
+    speedo.hidden = !(settings.mode === 'solo' || settings.mode === 'online') || !mine || !mine.alive;
+    if (!speedo.hidden) speedo.firstChild.nodeValue = Math.round(mine.speed * 14);
+    // match clock
+    const dm = settings.rules === 'dm';
+    timerEl.hidden = !dm;
+    if (dm) {
+      const left = Math.max(0, MATCH_LEN - gt), m = Math.floor(left / 60), s = Math.floor(left % 60);
+      clockEl.textContent = `${m}:${String(s).padStart(2, '0')}`;
+      timerEl.classList.toggle('low', left < 20);
+    }
+    // respawn countdown for human riders
+    const waiting = riders.filter(r => isLocal(r) && !r.alive && dm);
+    const watching = settings.mode === 'watch' ? viewTarget(null) : null;
+    bannerEl.hidden = !waiting.length && !watching;
+    if (waiting.length) bannerEl.innerHTML = waiting.map(r => {
+      const t = viewTarget(r), spectating = t !== r;
+      const who = settings.mode === 'duo' ? `${r.name}: ` : '';
+      return `<div>${who}${r.deathMsg || 'You crashed'}<small>Back in ${Math.max(1, Math.ceil(r.respawnAt - gt))}${spectating ? ` · watching <span style="color:${t.color}">${t.name}</span> · ${settings.mode === 'duo' && r.id === 0 ? 'A D' : '← →'} to switch` : ''}</small></div>`;
+    }).join('');
+    else if (watching) bannerEl.innerHTML = `<div style="font-size:.95rem">Watching <span style="color:${watching.color}">${watching.name}</span><small>← → switch rider · V camera</small></div>`;
+    bannerEl.classList.toggle('watch', !!watching && !waiting.length);
+    if (!boardEl.hidden) boardEl.innerHTML = boardHtml();
+  }
+  const timerEl = document.getElementById('timer'), clockEl = document.getElementById('clock'), goalEl = document.getElementById('goal');
+  const bannerEl = document.getElementById('banner');
+  const powerEl = document.getElementById('power'), slowEl = document.getElementById('slowfx');
+  function hideHud() { timerEl.hidden = true; bannerEl.hidden = true; boardEl.hidden = true; feedEl.innerHTML = ''; powerEl.hidden = true; slowEl.hidden = true; calloutEl.hidden = true; }
+
+  function keyHelp(short) {
+    const duo = settings.mode === 'duo';
+    if (short) return duo
+      ? '<span>P1 <kbd>A</kbd><kbd>D</kbd> steer · <kbd>W</kbd> jump · <kbd>S</kbd> brake · <kbd>Q</kbd><kbd>E</kbd> shunt · <kbd>F</kbd> power · <kbd>Shift</kbd> boost</span><span>P2 <kbd>←</kbd><kbd>→</kbd> steer · <kbd>↑</kbd> jump · <kbd>↓</kbd> brake · <kbd>,</kbd><kbd>.</kbd> shunt · <kbd>;</kbd> power · <kbd>Enter</kbd> boost</span><span><kbd>V</kbd> camera · <kbd>Tab</kbd> scores · <kbd>P</kbd> pause</span>'
+      : '<span><kbd>←</kbd><kbd>→</kbd> steer</span><span><kbd>↑</kbd> jump</span><span><kbd>↓</kbd> brake</span><span><kbd>Q</kbd><kbd>E</kbd> shunt</span><span><kbd>F</kbd> power-up</span><span><kbd>Space</kbd> boost</span><span><kbd>V</kbd> camera</span><span><kbd>Tab</kbd> scores</span><span><kbd>P</kbd> pause</span>';
+    return duo
+      ? '<div><b>P1</b> steer <kbd>A</kbd> <kbd>D</kbd>, jump <kbd>W</kbd>, brake <kbd>S</kbd>, shunt <kbd>Q</kbd> / <kbd>E</kbd>, power-up <kbd>F</kbd>, boost <kbd>Shift</kbd></div><div><b>P2</b> steer <kbd>←</kbd> <kbd>→</kbd>, jump <kbd>↑</kbd>, brake <kbd>↓</kbd>, shunt <kbd>,</kbd> / <kbd>.</kbd>, power-up <kbd>;</kbd>, boost <kbd>Enter</kbd></div><div>Overhead view: P1 jump <kbd>R</kbd> brake <kbd>X</kbd>; P2 jump <kbd>/</kbd> brake <kbd>\\</kbd></div><div><kbd>V</kbd> or <kbd>C</kbd> cycles cameras, <kbd>1</kbd>–<kbd>6</kbd> picks one. Hold <kbd>Tab</kbd> for the scoreboard. Pause <kbd>P</kbd></div>'
+      : '<div>Hold <kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd> to steer</div><div><kbd>↑</kbd> <kbd>W</kbd> or <kbd>J</kbd> jump: tap for a hop, hold to fly higher over walls</div><div><kbd>↓</kbd> <kbd>S</kbd> or <kbd>X</kbd> brake: slows you hard and turns much tighter</div><div><kbd>Q</kbd> / <kbd>E</kbd> shunt left / right: a sideways dash that knocks riders off their line. If they crash within 2.5 s, the kill is yours</div><div>Ride through a <b>?</b> box to grab a random power-up and fire it with <kbd>F</kbd>: Ghost (ride through light walls), Mega trail (a wall too tall to jump), Shield (survive one crash), Slow-mo (rivals at half speed), Wipe (erase rivals&rsquo; walls)</div><div>Hold <kbd>Space</kbd> to boost. Booster pads give a turbo burst; white ramps launch you</div><div><kbd>V</kbd> or <kbd>C</kbd> cycles cameras, <kbd>1</kbd>–<kbd>6</kbd> picks one. In Overhead, press the direction you want to go</div><div>Hold <kbd>Tab</kbd> for the scoreboard · Pause <kbd>P</kbd> · phones: on-screen buttons</div>';
+  }
+
+  function showMenu() {
+    const wasState = state;
+    state = 'menu'; overlay.hidden = false; mini.hidden = true; speedo.hidden = true; hideHud();
+    if (net.role === 'host' && wasState !== 'menu') netSendAll({ t: 'lobby' });
+    card.className = 'card';
+    const dm = settings.rules === 'dm', online = settings.mode === 'online', guest = net.role === 'guest';
+    const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    const statusLine = net.status && !['open', 'joined'].includes(net.status) ? `<p class="netmsg">${esc(net.status)}</p>` : '';
+    let onlinePanel = '';
+    if (online) {
+      if (!net.role) onlinePanel = `
+      <div class="label">Your name</div>
+      <div class="row"><input id="nm" maxlength="12" placeholder="Player" value="${esc(playerName)}" aria-label="Your name"></div>
+      <div class="row"><button class="go" id="host">Host a game</button></div>
+      <div class="label">Or join a friend</div>
+      <div class="row"><input id="jc" maxlength="4" placeholder="CODE" value="${esc(joinCode)}" aria-label="Room code" style="width:7.5em;text-transform:uppercase;letter-spacing:.2em;text-align:center"><button id="join">Join</button></div>
+      ${statusLine}`;
+      else if (net.role === 'host') onlinePanel = `
+      <div class="label">Room code</div>
+      <div class="roomcode">${net.status === 'open' ? net.code : '····'}</div>
+      ${net.status === 'open' ? `<p>Tell your friends to open this game, choose <b>Online with friends</b> and join with this code. Or send them the invite link.</p>
+      <div class="row"><input id="inv" readonly value="${esc(inviteLink())}" aria-label="Invite link" style="flex:1;min-width:0"><button id="copy">Copy link</button></div>` : '<p>Opening a room…</p>'}
+      ${statusLine}
+      <div class="label">Players (${net.conns.length + 1}/4, bots fill the rest)</div>
+      <div class="players"><span>${esc(playerName || 'Host')} (you, host)</span>${net.conns.map(c => `<span>${esc(c.name)}</span>`).join('')}</div>
+      <div class="row"><button id="close">Close room</button></div>`;
+      else onlinePanel = `
+      <div class="label">Room ${esc(net.code)}</div>
+      ${net.status === 'joined' ? `<p>You joined as <b>${esc(playerName || 'Player')}</b>. Waiting for the host to start the match. The host picks the map and rules.</p>` : `<p>Connecting to room ${esc(net.code)}…</p>`}
+      ${statusLine}
+      <div class="row"><button id="leave">Leave room</button></div>`;
+    }
+    const setup = guest ? '' : `
+      <div class="label">Rules</div>
+      <div class="row">
+        <button id="r-dm" class="${dm ? 'on' : ''}">Kill points</button>
+        <button id="r-classic" class="${!dm ? 'on' : ''}">Last rider standing</button>
+      </div>
+      ${dm ? `<div class="label">Points to win</div>
+      <div class="row">${[5, 10, 20].map(n => `<button id="k-${n}" class="${settings.target === n ? 'on' : ''}">${n}</button>`).join('')}</div>` : ''}
+      <div class="label">Bot skill</div>
+      <div class="row">${['easy', 'normal', 'hard'].map(l => `<button id="l-${l}" class="${settings.level === l ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="label">Map</div>
+      <div class="row">${Object.entries(MAPS).map(([k, v]) => `<button id="map-${k}" class="${settings.map === k ? 'on' : ''}">${v.label}</button>`).join('')}</div>
+      <div class="label">Handling</div>
+      <div class="row">${Object.entries(STEER).map(([k, v]) => `<button id="st-${k}" class="${settings.steer === k ? 'on' : ''}">${v.label}</button>`).join('')}</div>
+      <div class="label">Trail length</div>
+      <div class="row">${Object.entries(TRAILS).map(([k, v]) => `<button id="t-${k}" class="${settings.trail === k ? 'on' : ''}">${v.label}</button>`).join('')}</div>
+      <p>${settings.trail === 'endless' ? 'Walls stay all round, so the arena keeps shrinking.' : `Each wall keeps only its newest ${TRAILS[settings.trail].len} m; older wall fades away and frees the space.`}</p>`;
+    const canStart = !online || (net.role === 'host' && net.status === 'open');
+    card.innerHTML = `
+      <h2>Lightline</h2>
+      <p>Ride a light cycle that leaves a solid wall behind it. ${dm
+        ? `Cut rivals off so they crash into your wall: +1 for each. Crashing into anything else costs you 1. Everyone respawns after ${RESPAWN_T} s. First to ${settings.target} points, or the leader after ${MATCH_LEN / 60} minutes, wins.`
+        : `Last rider moving wins the round. First to ${WIN_SCORE} rounds wins.`}</p>
+      <div class="label">Mode</div>
+      <div class="row">
+        <button id="m-solo" class="${settings.mode === 'solo' ? 'on' : ''}">Solo vs 3 bots</button>
+        <button id="m-duo" class="${settings.mode === 'duo' ? 'on' : ''}">2 players split screen</button>
+        <button id="m-online" class="${online ? 'on' : ''}">Online with friends</button>
+        <button id="m-watch" class="${settings.mode === 'watch' ? 'on' : ''}">Watch bots</button>
+      </div>
+      ${onlinePanel}
+      ${setup}
+      <div class="label">Audio</div>
+      <div class="row"><button id="snd" class="${Sound.prefs.sound ? 'on' : ''}">Sound ${Sound.prefs.sound ? 'on' : 'off'}</button><button id="mus" class="${Sound.prefs.music ? 'on' : ''}">Music ${Sound.prefs.music ? 'on' : 'off'}</button></div>
+      <div class="keys">${keyHelp()}</div>
+      ${canStart ? '<button class="go" id="start">Start match</button>' : ''}`;
+    const q = sel => card.querySelector(sel) || {};
+    const leaveOnline = () => { if (net.role) netReset(); };
+    q('#r-dm').onclick = () => { settings.rules = 'dm'; showMenu(); };
+    q('#r-classic').onclick = () => { settings.rules = 'classic'; showMenu(); };
+    if (dm) [5, 10, 20].forEach(n => q('#k-' + n).onclick = () => { settings.target = n; showMenu(); });
+    q('#m-solo').onclick = () => { leaveOnline(); settings.mode = 'solo'; showMenu(); };
+    q('#m-duo').onclick = () => { leaveOnline(); settings.mode = 'duo'; showMenu(); };
+    q('#m-watch').onclick = () => { leaveOnline(); settings.mode = 'watch'; showMenu(); };
+    q('#m-online').onclick = () => { settings.mode = 'online'; showMenu(); };
+    q('#snd').onclick = () => { Sound.init(); Sound.setSound(!Sound.prefs.sound); syncMute(); showMenu(); };
+    q('#mus').onclick = () => { Sound.init(); Sound.setMusic(!Sound.prefs.music); showMenu(); };
+    ['easy', 'normal', 'hard'].forEach(l => q('#l-' + l).onclick = () => { settings.level = l; showMenu(); });
+    Object.keys(TRAILS).forEach(k => q('#t-' + k).onclick = () => { settings.trail = k; showMenu(); });
+    Object.keys(MAPS).forEach(k => q('#map-' + k).onclick = () => { settings.map = k; buildMap(); resetRound(); showMenu(); });
+    Object.keys(STEER).forEach(k => q('#st-' + k).onclick = () => { settings.steer = k; showMenu(); });
+    // online lobby controls
+    const nm = card.querySelector('#nm'), jc = card.querySelector('#jc');
+    if (nm) nm.oninput = () => { playerName = cleanName(nm.value); try { localStorage.setItem('lightline-name', playerName); } catch (e) { /* storage blocked */ } };
+    if (jc) { jc.oninput = () => { joinCode = jc.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); }; jc.onkeydown = e => { if (e.key === 'Enter') { e.stopPropagation(); joinGame(joinCode); } }; }
+    q('#host').onclick = () => hostGame();
+    q('#join').onclick = () => joinGame(joinCode);
+    q('#close').onclick = () => { netReset(); showMenu(); };
+    q('#leave').onclick = () => { netReset(); showMenu(); };
+    q('#copy').onclick = () => {
+      const inv = card.querySelector('#inv');
+      navigator.clipboard.writeText(inv.value).then(() => { q('#copy').textContent = 'Copied'; }).catch(() => { inv.select(); });
+    };
+    q('#start').onclick = startMatch;
+    (card.querySelector('#start') || card.querySelector('#host') || card.querySelector('#leave') || {}).focus?.();
+    hints.innerHTML = keyHelp(true);
+  }
+
+  function startMatch() {
+    if (net.role === 'guest') return;
+    makeRiders(); renderScores(); hideHud(); hints.innerHTML = keyHelp(true); firstBlood = false; watchIdx = 0; Sound.init();
+    goalEl.textContent = `First to ${settings.target}`;
+    if (net.role === 'host') {                           // friends take over bot slots
+      for (const c of net.conns) { const r = riders[c.slot]; if (!r) continue; r.human = true; r.remote = true; r.name = c.name; }
+      renderScores();
+      const { map, rules, target, trail, steer, level } = settings;
+      netSendAll({ t: 'start', settings: { map, rules, target, trail, steer, level }, names: riders.map(r => r.name), humans: riders.map(r => r.human) });
+    }
+    beginRound();
+  }
+
+  function beginRound() {
+    resetRound(); renderScores();
+    overlay.hidden = false; mini.hidden = false; card.className = 'card count';
+    views.forEach(v => v.pos.set(0, 40, 30));
+    let n = 3;
+    state = 'countdown';
+    const tick = () => {
+      if (state !== 'countdown') return;
+      if (n === 0) {
+        overlay.hidden = true; state = 'play'; physAcc = 0; renderScores(); setCam(camIdx); play('go');
+        riders.forEach(r => r.speed = SPEED * .6);
+        return;
+      }
+      card.innerHTML = `<h2>${n}</h2>`; play('tick'); cdNum = n;
+      n--; setTimeout(tick, 650);
+    };
+    tick();
+  }
+
+  function showRound(w) {
+    overlay.hidden = false; card.className = 'card';
+    const title = `<h2 style="color:${w ? w.color : 'var(--fg)'}">${roundMsg}</h2><p>${riders.map(r => `${r.name} ${r.score}`).join(' · ')}</p>`;
+    card.innerHTML = title + '<button class="go" id="next">Next round</button>';
+    netSendAll({ t: 'round', html: title });
+    const b = card.querySelector('#next'); b.onclick = beginRound; b.focus();
+  }
+
+  function showEnd(c) {
+    state = 'over'; overlay.hidden = false; mini.hidden = true; speedo.hidden = true; hideHud(); card.className = 'card'; play('end');
+    const tie = settings.rules === 'dm' && ranked()[1] && ranked()[1].score === c.score && ranked()[1].kills === c.kills && ranked()[1].deaths === c.deaths;
+    const body = `<h2 style="color:${tie ? 'var(--fg)' : c.color}">${tie ? 'Draw' : c.name === 'You' ? 'You win the match' : c.name + ' wins the match'}</h2>
+      ${settings.rules === 'dm' ? `<p>${gt >= MATCH_LEN ? 'Time is up.' : `${c.name} reached ${settings.target} points.`}</p>` : ''}
+      ${boardHtml()}`;
+    card.innerHTML = body + `<div class="row"><button class="go" id="again">Rematch</button><button id="menu">${net.role === 'host' ? 'Back to lobby' : 'Change mode'}</button></div>`;
+    netSendAll({ t: 'end', html: body });
+    card.querySelector('#again').onclick = startMatch; card.querySelector('#again').focus();
+    card.querySelector('#menu').onclick = showMenu;
+  }
+
+  function togglePause() {
+    if (net.role === 'guest') return;
+    if (state === 'play') {
+      state = 'paused'; overlay.hidden = false; card.className = 'card';
+      card.innerHTML = `<h2>Paused</h2><div class="row"><button class="go" id="res">Resume</button><button id="quit">Quit to menu</button></div>`;
+      card.querySelector('#res').onclick = togglePause; card.querySelector('#res').focus();
+      card.querySelector('#quit').onclick = showMenu;
+    } else if (state === 'paused') { state = 'play'; overlay.hidden = true; }
+  }
+
+  // ---------- input ----------
+  function jump(r) { if (r && r.human && r.alive && state === 'play') { r.jumpReq = true; r.jumpHeld = true; } }
+  function jumpUp(r) { if (r) r.jumpHeld = false; }
+  function shunt(r, s) { if (r && r.human && r.alive && state === 'play') r.shuntReq = s; }
+  function usePowerKey(r) { if (r && r.human && r.alive && state === 'play' && r.power) r.useReq = true; }
+  const held = (code, down) => {
+    const duo = settings.mode === 'duo', p1 = me(), p2 = duo ? riders[1] : me();
+    if (!p1) return false;
+    const map = duo
+      ? { KeyA: [p1, 'keyL'], KeyD: [p1, 'keyR'], KeyW: [p1, 'keyU'], KeyS: [p1, 'keyD'],
+          ArrowLeft: [p2, 'keyL'], ArrowRight: [p2, 'keyR'], ArrowUp: [p2, 'keyU'], ArrowDown: [p2, 'keyD'],
+          ShiftLeft: [p1, 'boostKey'], Enter: [p2, 'boostKey'], ShiftRight: [p2, 'boostKey'], KeyX: [p1, 'brakeKey'], Backslash: [p2, 'brakeKey'] }
+      : { KeyA: [p1, 'keyL'], KeyD: [p1, 'keyR'], KeyW: [p1, 'keyU'], KeyS: [p1, 'keyD'],
+          ArrowLeft: [p1, 'keyL'], ArrowRight: [p1, 'keyR'], ArrowUp: [p1, 'keyU'], ArrowDown: [p1, 'keyD'], Space: [p1, 'boostKey'], KeyX: [p1, 'brakeKey'] };
+    const m = map[code]; if (!m) return false;
+    m[0][m[1]] = down; return true;
+  };
+
+  addEventListener('keydown', e => {
+    if (e.target && e.target.tagName === 'INPUT') return;      // typing a name or room code
+    if (e.code === 'KeyP' || e.code === 'Escape') { togglePause(); return; }
+    if (e.code === 'Tab') { e.preventDefault(); showBoard(true); return; }
+    if (e.code === 'KeyM') { Sound.setSound(!Sound.prefs.sound); syncMute(); return; }
+    if (state === 'play' && !e.repeat && ['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].includes(e.code)) {
+      const dir = e.code === 'ArrowRight' || e.code === 'KeyD' ? 1 : -1;
+      if (settings.mode === 'watch') { cycleWatch(dir); return; }
+      const who = settings.mode === 'duo' ? (e.code === 'KeyA' || e.code === 'KeyD' ? me() : riders[1]) : me();
+      if (who && !who.alive && settings.rules === 'dm') cycleSpec(who, dir);
+    }
+    if (e.code === 'KeyC' || e.code === 'KeyV') { setCam(camIdx + 1); return; }
+    const num = /^Digit([1-6])$/.exec(e.code); if (num) { setCam(+num[1] - 1); return; }
+    if (held(e.code, true)) e.preventDefault();
+    if (e.repeat) return;
+    const duo = settings.mode === 'duo', top = camMode() === 'top';
+    // up arrow / W jump in rider views; in Overhead they steer, so jump moves to J (Q / slash in 2-player)
+    if (e.code === 'ArrowUp' && !top) jump(duo ? riders[1] : me());
+    if (e.code === 'KeyW' && !top) jump(me());
+    if ((!duo && e.code === 'KeyJ') || (duo && e.code === 'KeyR')) jump(me());
+    // shunt: Q / E (P2: comma / period)
+    if (e.code === 'KeyQ') shunt(me(), -1);
+    if (e.code === 'KeyE') shunt(me(), 1);
+    // fire power-up: F (P2: ; or numpad 0)
+    if (e.code === 'KeyF') usePowerKey(me());
+    if (duo && (e.code === 'Semicolon' || e.code === 'Numpad0')) usePowerKey(riders[1]);
+    if (duo && e.code === 'Comma') shunt(riders[1], -1);
+    if (duo && e.code === 'Period') shunt(riders[1], 1);
+    if (duo && e.code === 'Slash') { jump(riders[1]); e.preventDefault(); }
+  });
+  addEventListener('keyup', e => {
+    if (e.code === 'Tab') showBoard(false);
+    held(e.code, false);
+    if (!riders.length) return;
+    const duo = settings.mode === 'duo';
+    if (e.code === 'ArrowUp') jumpUp(duo ? riders[1] : me());
+    if (e.code === 'KeyW' || e.code === 'KeyJ' || e.code === 'KeyR') jumpUp(me());
+    if (duo && e.code === 'Slash') jumpUp(riders[1]);
+  });
+  addEventListener('blur', () => riders.forEach(r => { r.keyL = r.keyR = r.keyU = r.keyD = r.boostKey = r.brakeKey = false; }));
+
+  // touch: hold either half of the screen to steer
+  const touches = new Map();
+  const setTouchSteer = () => {
+    const r = me(); if (!r) return;
+    let L = false, R = false;
+    for (const side of touches.values()) side < 0 ? L = true : R = true;
+    r.keyL = L; r.keyR = R;
+  };
+  renderer.domElement.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    touches.set(e.pointerId, e.clientX < rect.left + rect.width / 2 ? -1 : 1); setTouchSteer();
+  });
+  for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, e => { if (touches.delete(e.pointerId)) setTouchSteer(); });
+  document.querySelectorAll('#pad [data-s]').forEach(b => {
+    const key = b.dataset.s === '-1' ? 'keyL' : 'keyR';
+    b.addEventListener('pointerdown', e => { e.preventDefault(); if (me()) me()[key] = true; });
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => { if (me()) me()[key] = false; });
+  });
+  document.getElementById('camBtn').addEventListener('click', () => setCam(camIdx + 1));
+  document.getElementById('shL').addEventListener('pointerdown', e => { e.preventDefault(); shunt(me(), -1); });
+  document.getElementById('shR').addEventListener('pointerdown', e => { e.preventDefault(); shunt(me(), 1); });
+  document.getElementById('powBtn').addEventListener('pointerdown', e => { e.preventDefault(); usePowerKey(me()); });
+  const brb = document.getElementById('brakeBtn');
+  brb.addEventListener('pointerdown', e => { e.preventDefault(); if (me()) me().brakeKey = true; });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) brb.addEventListener(ev, () => { if (me()) me().brakeKey = false; });
+  const jb = document.getElementById('jumpBtn');
+  jb.addEventListener('pointerdown', e => { e.preventDefault(); jump(me()); });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) jb.addEventListener(ev, () => jumpUp(me()));
+  const bb = document.getElementById('boostBtn');
+  bb.addEventListener('pointerdown', e => { e.preventDefault(); if (me()) me().boostKey = true; });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) bb.addEventListener(ev, () => { if (me()) me().boostKey = false; });
+
+  const muteBtn = document.getElementById('muteBtn');
+  function syncMute() { muteBtn.classList.toggle('off', !Sound.prefs.sound); muteBtn.setAttribute('aria-pressed', String(!Sound.prefs.sound)); }
+  muteBtn.addEventListener('click', () => { Sound.init(); Sound.setSound(!Sound.prefs.sound); syncMute(); });
+  syncMute();
+
+  // ---------- online play ----------
+  // The host's browser runs the whole game. Friends ("guests") send their key presses to the host and get the
+  // game state back ~20 times a second. Browsers connect directly (WebRTC via PeerJS); PeerJS's free public
+  // broker only introduces them, using the room code as the host's address.
+  const net = { role: null, peer: null, conns: [], conn: null, code: '', ev: [], status: '', lastSig: '', lastSnap: 0, pingN: 0 };
+  const ROOM_PREFIX = 'lightline-arena-room-';
+  const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let cdNum = 3;
+  let joinCode = '';
+  const cleanName = t => (t || '').replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 12);
+  let playerName = (() => { try { return cleanName(localStorage.getItem('lightline-name')); } catch (e) { return ''; } })();
+  const inviteLink = () => location.href.split('#')[0] + '#' + net.code;
+
+  // sounds and callouts: play here if they are for this player, and pass them on to friends when hosting
+  function play(name, x, z, forId) {
+    if (net.role === 'host') net.ev.push(['s', name, x ?? null, z ?? null, forId ?? null]);
+    if (forId == null || forId === meIdx) Sound.sfx(name, x ?? undefined, z ?? undefined);
+  }
+  function callFor(id, calls, color, bonus) {
+    if (net.role === 'host') net.ev.push(['c', id, calls, color, bonus]);
+    if (id === meIdx) showCallout(calls, color, bonus);
+  }
+  function netSendAll(msg) { if (net.role === 'host') for (const c of net.conns) if (c.open) c.send(msg); }
+
+  function netReset() {
+    try { if (net.peer) net.peer.destroy(); } catch (e) { /* already closed */ }
+    Object.assign(net, { role: null, peer: null, conns: [], conn: null, code: '', ev: [], status: '', lastSig: '', lastSnap: 0, pingN: 0 });
+    meIdx = 0;
+    for (const r of riders) if (r.remote) { r.remote = false; r.human = false; }
+  }
+  function netError(err) {
+    const t = err && err.type;
+    if (t === 'peer-unavailable') return 'No game found with that code. Check the code with your friend, and make sure their room is still open.';
+    if (['network', 'server-error', 'socket-error', 'socket-closed', 'disconnected'].includes(t))
+      return 'Could not reach the online service. Check your internet connection. Online play only works on the hosted website, not inside Claude.';
+    if (t === 'browser-incompatible') return 'This browser does not support online play. Try Chrome, Edge or Firefox.';
+    return 'Connection problem (' + (t || 'unknown') + '). Try again.';
+  }
+  const peerReady = () => {
+    if (typeof Peer === 'undefined') { net.status = 'The online library did not load. Check your internet connection, or open the hosted website.'; showMenu(); return false; }
+    return true;
+  };
+
+  // host: open a room
+  function hostGame() {
+    netReset();
+    if (!peerReady()) return;
+    net.role = 'host';
+    net.code = Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
+    net.status = 'opening';
+    showMenu();
+    const peer = net.peer = new Peer(ROOM_PREFIX + net.code);
+    peer.on('open', () => { if (net.peer === peer) { net.status = 'open'; if (state === 'menu') showMenu(); } });
+    peer.on('error', err => {
+      if (net.peer !== peer) return;
+      if (err.type === 'unavailable-id') { hostGame(); return; }   // code already taken: pick another
+      if (err.type === 'peer-unavailable') return;                // a guest vanished; not fatal
+      net.status = netError(err); if (state === 'menu') showMenu();
+    });
+    peer.on('connection', conn => {
+      conn.on('open', () => {
+        const slot = [1, 2, 3].find(s => !net.conns.some(c => c.slot === s));
+        if (!slot || !(state === 'menu' || state === 'over')) {
+          conn.send({ t: 'full', why: slot ? 'That match is already running. Ask the host to let you in after it ends.' : 'That room is full (4 players).' });
+          setTimeout(() => conn.close(), 400); return;
+        }
+        conn.slot = slot; conn.name = 'Player ' + (slot + 1); conn.lastSeen = performance.now();
+        net.conns.push(conn);
+        conn.send({ t: 'hello', slot });
+        if (state === 'menu') showMenu();
+      });
+      conn.on('data', d => onHostData(conn, d));
+      conn.on('close', () => dropConn(conn));
+    });
+  }
+  function dropConn(conn) {
+        if (!net.conns.includes(conn)) return;
+        net.conns = net.conns.filter(c => c !== conn);
+        try { conn.close(); } catch (e) { /* already closed */ }
+        const r = riders[conn.slot];
+        if (r && r.remote) { r.remote = false; r.human = false; r.keyL = r.keyR = r.keyU = r.keyD = r.boostKey = r.brakeKey = false; addFeed(`${tag(r)} left; a bot took over`, ''); renderScores(); }
+        if (state === 'menu') showMenu();
+  }
+  function onHostData(conn, d) {
+    if (!d || typeof d !== 'object') return;
+    conn.lastSeen = performance.now();
+    if (d.t === 'name') { conn.name = cleanName(d.name) || conn.name; if (state === 'menu') showMenu(); return; }
+    if (d.t !== 'in') return;
+    const r = riders[conn.slot];
+    if (!r || !r.remote) return;
+    r.keyL = !!d.l; r.keyR = !!d.r; r.keyU = !!d.u; r.keyD = !!d.d; r.boostKey = !!d.b; r.brakeKey = !!d.k; r.jumpHeld = !!d.jh; r.remoteTop = !!d.top;
+    if (d.j) r.jumpReq = true;
+    if (d.s === 1 || d.s === -1) r.shuntReq = d.s;
+    if (d.p) r.useReq = true;
+  }
+  const n2 = v => Math.round((v || 0) * 100) / 100;
+  function hostTick() {
+    if (net.role !== 'host') return;
+    for (const c of net.conns.slice()) if (performance.now() - c.lastSeen > 6000) dropConn(c);   // went silent: treat as gone
+    if (!net.conns.length) { net.ev.length = 0; return; }
+    const msg = { t: 'snap', st: state, gt: n2(gt), cd: cdNum, ev: net.ev.splice(0) };
+    if (riders.length && state !== 'menu') {
+      msg.r = riders.map(r => [n2(r.x), n2(r.z), Math.round(r.th * 1000) / 1000, n2(r.y), n2(r.speed), n2(r.angVel),
+        (r.alive ? 1 : 0) | (r.air ? 2 : 0) | (r.boosting ? 4 : 0) | (r.braking ? 8 : 0) | (r.armor ? 16 : 0) | (r.turbo > 0 ? 32 : 0) | (r.mega > 0 ? 64 : 0),
+        Math.round(r.boost), n2(r.shield), n2(r.ghost), n2(r.mega), n2(r.slowT), n2(r.armorT), r.power || 0,
+        r.score, r.kills, r.deaths, r.crashes, r.bestStreak, n2(r.respawnAt), r.epoch, n2(r.kx), n2(r.kz),
+        n2(r.jumpReadyAt), n2(r.shuntReadyAt), r.killer ? r.killer.id : -1, r.alive ? '' : (r.deathMsg || '')]);
+      msg.pads = pads.map(p => p.ready ? 1 : 0);
+      msg.boxes = boxes.map(b => [b.id, n2(b.x), n2(b.z)]);
+    }
+    for (const c of net.conns) if (c.open) c.send(msg);
+  }
+  setInterval(hostTick, 50);
+
+  // guest: join a room
+  function joinGame(code) {
+    code = (code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+    netReset();
+    if (code.length !== 4) { net.status = 'Enter the 4-character room code your friend gave you.'; showMenu(); return; }
+    if (!peerReady()) return;
+    net.role = 'guest'; net.code = code; net.status = 'connecting';
+    showMenu();
+    const peer = net.peer = new Peer();
+    peer.on('open', () => {
+      if (net.peer !== peer) return;
+      const conn = net.conn = peer.connect(ROOM_PREFIX + code, { reliable: true });
+      conn.on('open', () => conn.send({ t: 'name', name: playerName || 'Player' }));
+      conn.on('data', onGuestData);
+      conn.on('close', () => {
+        if (net.conn !== conn) return;
+        const wasPlaying = state !== 'menu';
+        netReset(); net.status = 'The host closed the room or the connection dropped.';
+        settings.mode = 'online';
+        if (wasPlaying) { riders.forEach(r => { r.remote = false; }); }
+        showMenu();
+      });
+    });
+    peer.on('error', err => { if (net.peer !== peer) return; const msg = netError(err); netReset(); net.status = msg; showMenu(); });
+  }
+  function onGuestData(d) {
+    if (!d || typeof d !== 'object') return;
+    if (d.t === 'hello') { meIdx = d.slot; net.status = 'joined'; if (state === 'menu') showMenu(); }
+    else if (d.t === 'full') { const why = d.why; netReset(); net.status = why; showMenu(); }
+    else if (d.t === 'start') guestStart(d);
+    else if (d.t === 'snap') guestSnap(d);
+    else if (d.t === 'round') { overlay.hidden = false; card.className = 'card'; card.innerHTML = d.html + '<p>Next round starts when the host is ready.</p>'; }
+    else if (d.t === 'end') {
+      state = 'over'; overlay.hidden = false; mini.hidden = true; speedo.hidden = true; hideHud(); card.className = 'card';
+      card.innerHTML = d.html + '<p>Waiting for the host to start a rematch.</p><div class="row"><button id="leave2">Leave room</button></div>';
+      card.querySelector('#leave2').onclick = () => { netReset(); showMenu(); };
+    }
+    else if (d.t === 'lobby') { if (state !== 'menu') showMenu(); }
+  }
+  function guestStart(d) {
+    const s = d.settings || {};
+    for (const k of ['map', 'rules', 'target', 'trail', 'steer', 'level']) if (s[k] != null) settings[k] = s[k];
+    settings.mode = 'online';
+    buildMap(); makeRiders();
+    riders.forEach((r, i) => { r.name = cleanName(d.names[i]) || r.name; r.human = !!d.humans[i]; r.net = null; });
+    resetRound(); renderScores(); hideHud(); firstBlood = true; Sound.init();
+    goalEl.textContent = `First to ${settings.target}`;
+    hints.innerHTML = keyHelp(true);
+    guestState('countdown');
+  }
+  function guestState(st) {
+    state = st;
+    if (st === 'countdown') { overlay.hidden = false; mini.hidden = false; card.className = 'card count'; card.innerHTML = `<h2>${cdNum}</h2>`; views.forEach(v => v.pos.set(0, 40, 30)); }
+    else if (st === 'play') { overlay.hidden = true; mini.hidden = false; setCam(camIdx); }
+    else if (st === 'paused') { overlay.hidden = false; card.className = 'card'; card.innerHTML = '<h2>Paused</h2><p>The host paused the game.</p>'; }
+    else if (st === 'menu') showMenu();
+  }
+  function guestSnap(d) {
+    net.lastSnap = performance.now();
+    for (const e of d.ev || []) runEvent(e);
+    if (!riders.length || state === 'menu' && d.st !== 'countdown') { if (d.st === 'menu' && state !== 'menu') showMenu(); return; }
+    if (d.st !== state && !(state === 'over' && d.st === 'between')) guestState(d.st);
+    gt = d.gt;
+    if (state === 'countdown' && d.cd !== cdNum) { cdNum = d.cd; card.innerHTML = `<h2>${cdNum}</h2>`; }
+    if (!d.r) return;
+    d.r.forEach((a, i) => { if (riders[i]) applyRider(riders[i], a); });
+    pads.forEach((p, i) => { p.ready = !!(d.pads && d.pads[i]); });
+    syncBoxes(d.boxes || []);
+    const sig = riders.map(r => r.score + ':' + (r.alive ? 1 : 0)).join();
+    if (sig !== net.lastSig) { net.lastSig = sig; renderScores(); }
+  }
+  function runEvent(e) {
+    if (e[0] === 'x') explode(e[1], e[2], e[3], e[4], e[5], e[6]);
+    else if (e[0] === 'f') addFeed(e[1], e[2]);
+    else if (e[0] === 's') { if (e[4] == null || e[4] === meIdx) Sound.sfx(e[1], e[2] ?? undefined, e[3] ?? undefined); }
+    else if (e[0] === 'c') { if (e[1] === meIdx) showCallout(e[2], e[3], e[4]); }
+  }
+  function applyRider(r, a) {
+    const [x, z, th, y, speed, angVel, fl, boost, shield, ghost, mega, slowT, armorT, power, score, kills, deaths, crashes, best, respawnAt, epoch, kx, kz, jra, sra, killer, deathMsg] = a;
+    const alive = !!(fl & 1);
+    if (epoch !== r.epoch) { r.epoch = epoch; guestResetTrail(r, x, z, th); r.x = x; r.z = z; r.th = th; r.y = y; r.net = null; }
+    if (r.alive && !alive) guestDeath(r);
+    if (!r.alive && alive) { r.bike.visible = true; r.shadow.visible = true; r.dying = 0; r.trail.visible = true; r.trail.scale.y = 1; }
+    r.alive = alive;
+    const prevY = r.net ? r.net.y : y;
+    r.net = { x, z, th, y };
+    r.vy = (y - prevY) / .05;
+    Object.assign(r, {
+      speed, angVel, air: !!(fl & 2), boosting: !!(fl & 4), braking: !!(fl & 8), armor: !!(fl & 16), turbo: fl & 32 ? 1 : 0,
+      boost, shield, ghost, mega, slowT, armorT, power: power || null, score, kills, deaths, crashes, bestStreak: best,
+      respawnAt, kx, kz, jumpReadyAt: jra, shuntReadyAt: sra, killer: killer >= 0 ? riders[killer] : null,
+    });
+    if (deathMsg) r.deathMsg = deathMsg;
+    r.megaNow = !!(fl & 64);
+    if (alive) guestLayTrail(r, x, z, th);
+  }
+  // lay wall pieces from the received positions, the same way the host does
+  function guestLayTrail(r, x, z, th) {
+    const ex = x - fwdX(th) * REAR, ez = z - fwdZ(th) * REAR;
+    const last = r.pts[r.pts.length - 1], d = Math.hypot(ex - last.x, ez - last.z);
+    if (d < SEG_LEN) return;
+    if (d > 12) { guestResetTrail(r, x, z, th); return; }
+    const n = Math.max(1, Math.round(d / SEG_LEN)), lx = last.x, lz = last.z;
+    for (let i = 1; i <= n; i++) {
+      r.pts.push({ x: lx + (ex - lx) * i / n, z: lz + (ez - lz) * i / n, air: r.air, mega: r.megaNow });
+      const m = r.pts.length;
+      commitSeg(r, r.pts[m - 2], r.pts[m - 1], r.ptBase + m - 2);
+      trimTrail(r);
+    }
+  }
+  function guestResetTrail(r, x, z, th) {
+    for (let i = 0; i < occOwner.length; i++) if (occOwner[i] === r.id + 1) { occOwner[i] = 0; occTall[i] = 0; }
+    r.pts = [{ x: x - fwdX(th) * REAR, z: z - fwdZ(th) * REAR, air: false }]; r.ptBase = 0; r.segCount = 0;
+    for (const m of r.inst) m.count = 0;
+    r.trail.visible = true; r.trail.scale.y = 1; r.dying = 0;
+  }
+  function guestDeath(r) {
+    r.dying = 1; r.bike.visible = false; r.shadow.visible = false; r.bike.userData.bubble.visible = false;
+    r.live.forEach(m => m.visible = false);
+    for (let i = 0; i < occOwner.length; i++) if (occOwner[i] === r.id + 1) { occOwner[i] = 0; occTall[i] = 0; }
+    r.deathT = gt; r.deathX = r.x; r.deathZ = r.z; r.spec = null;
+  }
+  function syncBoxes(list) {
+    const ids = new Set(list.map(b => b[0]));
+    for (const b of boxes.slice()) if (!ids.has(b.id)) { boxGroup.remove(b.g); boxes = boxes.filter(x => x !== b); }
+    for (const [id, x, z] of list) if (!boxes.some(b => b.id === id)) addBox(x, z, id, true);
+  }
+  // smooth the 20-per-second updates into continuous motion
+  function guestInterp(dt) {
+    const k = 1 - Math.exp(-dt * 16);
+    for (const r of riders) {
+      if (!r.net || !r.alive) continue;
+      if (Math.hypot(r.net.x - r.x, r.net.z - r.z) > 6) { r.x = r.net.x; r.z = r.net.z; r.th = r.net.th; }
+      r.x += (r.net.x - r.x) * k; r.z += (r.net.z - r.z) * k;
+      r.th += angDiff(r.net.th, r.th) * k; r.y += (r.net.y - r.y) * k;
+    }
+  }
+  function guestSendInput() {
+    if (net.role !== 'guest' || !net.conn || !net.conn.open) return;
+    if (net.lastSnap && performance.now() - net.lastSnap > 7000) { net.conn.close(); return; }   // host went silent
+    if (state === 'menu' || state === 'over') { if (++net.pingN % 15 === 0) net.conn.send({ t: 'ping' }); return; }
+    const r = riders[meIdx];
+    if (!r || state === 'menu') return;
+    const msg = { t: 'in', l: r.keyL ? 1 : 0, r: r.keyR ? 1 : 0, u: r.keyU ? 1 : 0, d: r.keyD ? 1 : 0, b: r.boostKey ? 1 : 0, k: r.brakeKey ? 1 : 0, jh: r.jumpHeld ? 1 : 0, top: camMode() === 'top' ? 1 : 0 };
+    if (r.jumpReq) { msg.j = 1; r.jumpReq = false; }
+    if (r.shuntReq) { msg.s = r.shuntReq; r.shuntReq = 0; }
+    if (r.useReq) { msg.p = 1; r.useReq = false; }
+    net.conn.send(msg);
+  }
+  setInterval(guestSendInput, 33);
+  addEventListener('pagehide', () => { try { if (net.peer) net.peer.destroy(); } catch (e) { /* closing anyway */ } });
+
+  // ---------- loop ----------
+  function resize() {
+    const w = stage.clientWidth, h = stage.clientHeight;
+    renderer.setSize(w, h, false); composer.setSize(w, h); bloom.setSize(w, h);
+  }
+  addEventListener('resize', resize);
+
+  function frame(t) {
+    const dt = Math.min(.1, (t - lastT) / 1000); lastT = t; clock += dt;
+    if (net.role === 'guest') {
+      guestInterp(dt);
+      if (state === 'play' || state === 'between') updateHud();
+    } else if (state === 'play') {
+      const speedUp = settings.rules === 'classic' && settings.mode !== 'watch' && !riders.some(r => r.human && r.alive) ? 3 : 1;
+      physAcc += dt * speedUp * (clock < slowMoUntil ? .3 : 1);
+      while (physAcc >= PHYS_DT && state === 'play') { physAcc -= PHYS_DT; physics(PHYS_DT); }
+      updateHud();
+    }
+    if (state !== 'paused') { updateRiders(dt); updateBursts(dt); }
+    updatePads(clock); updateBoxes(clock); Sound.update();
+    if (!mini.hidden) drawMini();
+    renderViews(dt);
+    requestAnimationFrame(frame);
+  }
+
+  // an invite link (…#K7QX) opens straight into the join screen with the code filled in
+  const hashCode = /^#([A-Za-z0-9]{4})$/.exec(location.hash);
+  if (hashCode) { settings.mode = 'online'; joinCode = hashCode[1].toUpperCase(); }
+  buildMap(); makeRiders(); resetRound(); resize(); renderScores(); showMenu();
+  requestAnimationFrame(frame);
+})();
+</script>
+
+</html>
