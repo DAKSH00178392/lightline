@@ -307,8 +307,9 @@ body.touch .card .keys { display: none; }
 <script>
 (() => {
   // ---------- tuning ----------
-  const W = 120, H = 80;                      // arena size in world units (bigger, more room to ride)
-  const CELL = .5, GW = W / CELL, GH = H / CELL; // collision map resolution
+  let W = 120, H = 80;                        // arena size in world units (changes with the Arena size setting)
+  const CELL = .5, MAXC = (156 / CELL) * (104 / CELL);   // collision map resolution; arrays fit the largest arena
+  let GW = W / CELL, GH = H / CELL;
   const WIN_SCORE = 5, WALL_H = .8;
   const SPEED = 11, BOOST_SPEED = 19, TURBO_SPEED = 25;   // units per second
   const ACCEL = 9;
@@ -341,14 +342,15 @@ body.touch .card .keys { display: none; }
   const stage = document.getElementById('stage'), touchEl = document.getElementById('touch');
   const overlay = document.getElementById('overlay'), card = document.getElementById('card');
   const scoresEl = document.getElementById('scores'), hints = document.getElementById('hints');
-  const mini = document.getElementById('mini'), mctx = mini.getContext('2d'), mimg = mctx.createImageData(GW, GH);
+  const mini = document.getElementById('mini'), mctx = mini.getContext('2d');
+  let mimg = mctx.createImageData(GW, GH);
   const divider = document.getElementById('divider'), camLabel = document.getElementById('camlabel');
   const speedo = document.getElementById('speedo');
 
   // collision map: which rider's wall covers each cell, and which of their segments laid it
-  const occOwner = new Int8Array(GW * GH), occSeg = new Int32Array(GW * GH), occTall = new Uint8Array(GW * GH);
+  const occOwner = new Int8Array(MAXC), occSeg = new Int32Array(MAXC), occTall = new Uint8Array(MAXC);
 
-  let settings = { mode: 'solo', level: 'normal', trail: 'endless', map: 'city', steer: 'arcade', rules: 'dm', target: 10 };
+  let settings = { mode: 'solo', level: 'normal', trail: 'endless', map: 'city', steer: 'arcade', rules: 'dm', target: 10, size: 'm' };
   let riders = [], state = 'menu', gt = 0, physAcc = 0, lastT = performance.now(), clock = 0;
   let camIdx = 0, roundMsg = '';
   const camMode = () => CAMS[camIdx].id;
@@ -411,6 +413,7 @@ body.touch .card .keys { display: none; }
         case 'power': tone(220, 1400, .35, 'sawtooth', .09 * v); break;
         case 'slow': tone(600, 80, .9, 'sine', .25); break;
         case 'wipe': noise(.9, 'highpass', 300, 6000, .25 * v); break;
+        case 'portal': tone(300, 1400, .32, 'sine', .2 * v); noise(.35, 'bandpass', 3000, 500, .18 * v); break;
         case 'tick': tone(440, 440, .12, 'square', .08); break;
         case 'go': tone(880, 880, .35, 'square', .09); break;
         case 'end': [523, 659, 784, 1046, 784, 1046].forEach((f, i) => tone(f, f, .22, 'triangle', .14, i * .13)); break;
@@ -513,7 +516,8 @@ body.touch .card .keys { display: none; }
   const touchOn = () => opts.touch === 'on' || (opts.touch === 'auto' && coarse);
   const lowGfx = () => opts.quality === 'low' || (opts.quality === 'auto' && coarse);
 
-  // night sky: gradient dome with a purple horizon glow, plus stars
+  // night sky: gradient dome with a coloured horizon glow (set per map), plus stars
+  let skyMat = null;
   (() => {
     const sky = new THREE.Mesh(new THREE.SphereGeometry(320, 32, 16), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
@@ -521,7 +525,7 @@ body.touch .card .keys { display: none; }
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 horizon; varying vec3 vP; void main(){ float h = max(vP.y, 0.0); vec3 c = mix(horizon, mid, smoothstep(0.0, 0.18, h)); c = mix(c, top, smoothstep(0.18, 0.7, h)); gl_FragColor = vec4(c, 1.0); }',
     }));
-    scene.add(sky);
+    scene.add(sky); skyMat = sky.material;
     const n = 1400, pos = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, e = Math.random() * .9 + .08, r = 300;
@@ -554,27 +558,27 @@ body.touch .card .keys { display: none; }
     if (typeof resize === 'function' && riders) resize();
   }
 
-  (() => {
+  // arena floor grid and boundary walls, rebuilt for each map (size and colours)
+  let arenaGroup = new THREE.Group(); scene.add(arenaGroup);
+  function buildArena(T) {
+    scene.remove(arenaGroup); arenaGroup = new THREE.Group(); scene.add(arenaGroup);
     const minor = [], major = [];
     for (let x = 0; x <= W; x++) (x % 6 ? minor : major).push(x - W / 2, .01, -H / 2, x - W / 2, .01, H / 2);
     for (let y = 0; y <= H; y++) (y % 6 ? minor : major).push(-W / 2, .01, y - H / 2, W / 2, .01, y - H / 2);
     const mk = (arr, col, op) => {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-      scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: op })));
+      arenaGroup.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: op })));
     };
-    mk(minor, 0x3a4a9a, .28); mk(major, 0x5c74ff, .55);
-  })();
-
-  (() => {
-    const mat = new THREE.MeshBasicMaterial({ color: 0x6f86ff, transparent: true, opacity: .18, side: THREE.DoubleSide, depthWrite: false });
-    const edge = new THREE.MeshBasicMaterial({ color: 0xa8b8ff });
+    mk(minor, T.grid[0], .28); mk(major, T.grid[1], .55);
+    const mat = new THREE.MeshBasicMaterial({ color: T.wall, transparent: true, opacity: .18, side: THREE.DoubleSide, depthWrite: false });
+    const edge = new THREE.MeshBasicMaterial({ color: new THREE.Color(T.wall).lerp(new THREE.Color(0xffffff), .4) });
     const walls = [[W, 0, -H / 2, 0], [W, 0, H / 2, 0], [H, -W / 2, 0, Math.PI / 2], [H, W / 2, 0, Math.PI / 2]];
     for (const [len, x, z, r] of walls) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(len, 3.4), mat); m.position.set(x, 1.7, z); m.rotation.y = r; scene.add(m);
-      const e = new THREE.Mesh(new THREE.BoxGeometry(len, .06, .06), edge); e.position.set(x, 3.4, z); e.rotation.y = r; scene.add(e);
-      const b = new THREE.Mesh(new THREE.BoxGeometry(len, .08, .08), edge); b.position.set(x, .04, z); b.rotation.y = r; scene.add(b);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(len, 3.4), mat); m.position.set(x, 1.7, z); m.rotation.y = r; arenaGroup.add(m);
+      const e = new THREE.Mesh(new THREE.BoxGeometry(len, .06, .06), edge); e.position.set(x, 3.4, z); e.rotation.y = r; arenaGroup.add(e);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(len, .08, .08), edge); b.position.set(x, .04, z); b.rotation.y = r; arenaGroup.add(b);
     }
-  })();
+  }
 
   (() => {
     const body = new THREE.MeshStandardMaterial({ color: 0x0a0c1a, roughness: .8 });
@@ -593,33 +597,94 @@ body.touch .card .keys { display: none; }
   // ---------- maps ----------
   // blocks: [centerX, centerZ, width, depth, height]; pillars: [x, z, radius, height]
   // ramps: humps lying along x or z; riding over one launches you into the air
+  // Layouts use a 72 x 48 grid and stretch to the chosen arena size.
+  // blocks: [x, z, width, depth, height]   pillars: [x, z, radius, height]
+  // ramps: humps along x or z that launch you    lanes: floor strips that give free turbo
+  // movers: walls sliding back and forth    gates: energy walls that open and close on a timer
+  // portals: pairs that teleport you from one end to the other    spawns: [x, z, heading] (optional)
+  // theme: sky [top, middle, horizon], fog, floor, grid [minor, major], arena wall, building windows
   const MAPS = {
     grid: {
-      label: 'Open Grid', tint: 0x5c74ff, blocks: [], pillars: [],
+      label: 'Open Grid', desc: 'Wide open floor with ramps, boost lanes and a corner-to-corner portal.', tint: 0x5c74ff,
+      theme: { sky: [0x020309, 0x0d0a26, 0x4a1458], fog: 0x0b0718, floor: 0x070914, grid: [0x3a4a9a, 0x5c74ff], wall: 0x6f86ff, window: 0xc0d4ff },
+      blocks: [], pillars: [],
       pads: [[-18, -12], [18, -12], [-18, 12], [18, 12], [0, 0]],
       ramps: [{ x: -10, z: 0, along: 'z', len: 7 }, { x: 10, z: 0, along: 'z', len: 7 }, { x: 0, z: -11, along: 'x', len: 7 }, { x: 0, z: 11, along: 'x', len: 7 }],
+      lanes: [{ x: -22, z: -17, len: 16, along: 'x' }, { x: 22, z: 17, len: 16, along: 'x' }],
+      portals: [{ a: [-31, -20], b: [31, 20] }],
     },
     city: {
-      label: 'City Blocks', tint: 0x46d9ff,
+      label: 'City Blocks', desc: 'Night streets between towers. Energy gates block the side streets on a timer.', tint: 0x46d9ff,
+      theme: { sky: [0x01030a, 0x061826, 0x0e4a5c], fog: 0x05101a, floor: 0x050c12, grid: [0x1f5a6a, 0x46d9ff], wall: 0x46d9ff, window: 0xd8f6ff },
       blocks: [[-10, -9, 8, 6, 7], [10, -9, 8, 6, 9], [-10, 9, 8, 6, 9], [10, 9, 8, 6, 7],
         [-26, -12, 6, 8, 6], [26, -12, 6, 8, 8], [-26, 12, 6, 8, 8], [26, 12, 6, 8, 6],
         [-10, -20, 8, 4, 5], [10, -20, 8, 4, 5], [-10, 20, 8, 4, 5], [10, 20, 8, 4, 5]],
       pillars: [],
       pads: [[-18, 0], [18, 0], [0, -14], [0, 14], [-18, -20], [18, 20]],
       ramps: [{ x: -10, z: 0, along: 'z', len: 6 }, { x: 10, z: 0, along: 'z', len: 6 }, { x: -18, z: -8, along: 'x', len: 5 }, { x: 18, z: 8, along: 'x', len: 5 }],
+      lanes: [{ x: -26, z: 0, len: 12, along: 'x' }, { x: 26, z: 0, len: 12, along: 'x' }],
+      gates: [{ x: -18.4, z: 8, len: 11, along: 'x', period: 6, off: 0 }, { x: 18.4, z: -8, len: 11, along: 'x', period: 6, off: .5 }],
     },
     fortress: {
-      label: 'Fortress', tint: 0xffb02e,
+      label: 'Fortress', desc: 'A tower in the middle, walled corners and sliding walls at the far ends.', tint: 0xffb02e,
+      theme: { sky: [0x07040a, 0x2a1208, 0x8a3a10], fog: 0x140a06, floor: 0x0c0806, grid: [0x6a4a2a, 0xffb02e], wall: 0xffb02e, window: 0xffe2b0 },
       blocks: [[-17, -10, 12, 1.2, 3], [-11.4, -15, 1.2, 9, 3], [17, -10, 12, 1.2, 3], [11.4, -15, 1.2, 9, 3],
         [-17, 10, 12, 1.2, 3], [-11.4, 15, 1.2, 9, 3], [17, 10, 12, 1.2, 3], [11.4, 15, 1.2, 9, 3]],
       pillars: [[0, 0, 4.5, 12], [-32, -8, 1.4, 5], [32, 8, 1.4, 5], [-32, 8, 1.4, 5], [32, -8, 1.4, 5]],
       pads: [[0, -10], [0, 10], [-18, 7], [18, -7], [-28, -19], [28, 19]],
       ramps: [{ x: -24, z: -6, along: 'z', len: 5 }, { x: 24, z: 6, along: 'z', len: 5 }, { x: -6, z: 18, along: 'x', len: 5 }, { x: 6, z: -18, along: 'x', len: 5 }],
+      movers: [{ x: 0, z: -21, w: 3, d: 1.5, h: 3, axis: 'x', amp: 9, period: 4.5, phase: 0 }, { x: 0, z: 21, w: 3, d: 1.5, h: 3, axis: 'x', amp: 9, period: 4.5, phase: .5 }],
+      portals: [{ a: [-33, -12], b: [33, 12] }],
+    },
+    stadium: {
+      label: 'Neon Stadium', desc: 'A ring of pillars around a central field. Four gates open and close in turn; boost lanes on the straights.', tint: 0xff3fa4,
+      theme: { sky: [0x05020a, 0x220a26, 0x7a1460], fog: 0x120614, floor: 0x0c0610, grid: [0x6a2a5a, 0xff3fa4], wall: 0xff3fa4, window: 0xffd0ec },
+      blocks: [], pillars: [[16.42, 2.85, 1.6, 5], [15.41, 4.65, 1.6, 5], [13.93, 6.31, 1.6, 5], [12.02, 7.78, 1.6, 5], [9.75, 9.01, 1.6, 5], [7.18, 9.97, 1.6, 5], [4.4, 10.63, 1.6, 5], [-4.4, 10.63, 1.6, 5], [-7.18, 9.97, 1.6, 5], [-9.75, 9.01, 1.6, 5], [-12.02, 7.78, 1.6, 5], [-13.93, 6.31, 1.6, 5], [-15.41, 4.65, 1.6, 5], [-16.42, 2.85, 1.6, 5], [-16.42, -2.85, 1.6, 5], [-15.41, -4.65, 1.6, 5], [-13.93, -6.31, 1.6, 5], [-12.02, -7.78, 1.6, 5], [-9.75, -9.01, 1.6, 5], [-7.18, -9.97, 1.6, 5], [-4.4, -10.63, 1.6, 5], [4.4, -10.63, 1.6, 5], [7.18, -9.97, 1.6, 5], [9.75, -9.01, 1.6, 5], [12.02, -7.78, 1.6, 5], [13.93, -6.31, 1.6, 5], [15.41, -4.65, 1.6, 5], [16.42, -2.85, 1.6, 5]],
+      pads: [[0, 0], [-30, -20], [30, 20], [30, -20], [-30, 20]],
+      ramps: [{ x: -26, z: 0, along: 'z', len: 6 }, { x: 26, z: 0, along: 'z', len: 6 }],
+      lanes: [{ x: 0, z: -17, len: 20, along: 'x' }, { x: 0, z: 17, len: 20, along: 'x' }],
+      gates: [{ x: 17, z: 0, len: 6, along: 'z', period: 8, off: 0 }, { x: 0, z: 11, len: 6, along: 'x', period: 8, off: .25 },
+        { x: -17, z: 0, len: 6, along: 'z', period: 8, off: .5 }, { x: 0, z: -11, len: 6, along: 'x', period: 8, off: .75 }],
+      spawns: [[-24, -17, 0], [24, 17, Math.PI], [30, -8, Math.PI / 2], [-30, 8, -Math.PI / 2]],
+    },
+    canyon: {
+      label: 'Red Canyon', desc: 'Three long lanes split by rock walls, sliding walls in the gaps, and two crossing portals.', tint: 0xff6a3d, rock: true,
+      theme: { sky: [0x0a0302, 0x2a0a04, 0xa8320c], fog: 0x180804, floor: 0x100604, grid: [0x6a2a1a, 0xff6a3d], wall: 0xff6a3d, window: 0xffc8a0 },
+      blocks: [[-28, -8, 12, 1.6, 3], [-10, -8, 12, 1.6, 3], [10, -8, 12, 1.6, 3], [28, -8, 12, 1.6, 3],
+        [-28, 8, 12, 1.6, 3], [-10, 8, 12, 1.6, 3], [10, 8, 12, 1.6, 3], [28, 8, 12, 1.6, 3]],
+      pillars: [],
+      pads: [[0, 0], [-30, -17], [30, 17], [-30, 17], [30, -17]],
+      ramps: [{ x: 0, z: -17, along: 'z', len: 5 }, { x: 0, z: 17, along: 'z', len: 5 }, { x: -20, z: 0, along: 'z', len: 6 }, { x: 20, z: 0, along: 'z', len: 6 }],
+      lanes: [{ x: -14, z: -17, len: 12, along: 'x' }, { x: 14, z: 17, len: 12, along: 'x' }],
+      movers: [{ x: 0, z: -8, w: 6, d: 1.6, h: 3, axis: 'x', amp: 4, period: 5, phase: 0 }, { x: 0, z: 8, w: 6, d: 1.6, h: 3, axis: 'x', amp: 4, period: 5, phase: .5 }],
+      portals: [{ a: [-33, -20], b: [33, 20] }, { a: [-33, 20], b: [33, -20] }],
+      spawns: [[-28, 1.5, 0], [28, -1.5, Math.PI], [-30, -14, 0], [30, 14, Math.PI]],
+    },
+    spires: {
+      label: 'Crystal Spires', desc: 'A forest of glowing crystal towers with two pairs of portals and boost lanes along the edges.', tint: 0x3dffb0, crystal: true,
+      theme: { sky: [0x010604, 0x04201a, 0x0e6a4a], fog: 0x041210, floor: 0x040c0a, grid: [0x1a5a44, 0x3dffb0], wall: 0x3dffb0, window: 0xc8ffe8 },
+      blocks: [],
+      pillars: [[0, 0, 3, 14],
+        [-30, -13, 1.8, 9], [-18, -13, 2.4, 12], [-6, -13, 1.8, 9], [6, -13, 2.4, 12], [18, -13, 1.8, 9], [30, -13, 2.4, 12],
+        [-30, 13, 2.4, 12], [-18, 13, 1.8, 9], [-6, 13, 2.4, 12], [6, 13, 1.8, 9], [18, 13, 2.4, 12], [30, 13, 1.8, 9],
+        [-24, -6, 1.5, 7], [-12, -6, 1.5, 7], [12, -6, 1.5, 7], [24, -6, 1.5, 7], [-24, 6, 1.5, 7], [-12, 6, 1.5, 7], [12, 6, 1.5, 7], [24, 6, 1.5, 7]],
+      pads: [[0, -8], [0, 8], [-30, -19], [30, 19]],
+      ramps: [{ x: -18, z: 0, along: 'z', len: 5 }, { x: 18, z: 0, along: 'z', len: 5 }],
+      lanes: [{ x: 0, z: -19, len: 22, along: 'x' }, { x: 0, z: 19, len: 22, along: 'x' }],
+      portals: [{ a: [-33, -8], b: [33, 8] }, { a: [-33, 8], b: [33, -8] }],
+      spawns: [[-28, 1.5, 0], [28, -1.5, Math.PI], [-12, -19, 0], [12, 19, Math.PI]],
     },
   };
-  const occStatic = new Int8Array((W / .5) * (H / .5)), occH = new Float32Array((W / .5) * (H / .5));
+  const DEFAULT_SPAWNS = [[-28, 1.5, 0], [28, -1.5, Math.PI], [-1.5, -18, -Math.PI / 2], [1.5, 18, Math.PI / 2]];
+  const occStatic = new Int8Array(MAXC), occH = new Float32Array(MAXC);
   const STATIC = 5;                                   // owner id used for buildings in the collision map
-  const MS = W / 72, SZ = 1.3;                        // map layout spread and building size scale
+  let MS = W / 72; const SZ = 1.3;                    // map layout spread and building size scale
+  const ARENAS = { s: { label: 'Small', w: 90, h: 60 }, m: { label: 'Medium', w: 120, h: 80 }, l: { label: 'Large', w: 156, h: 104 } };
+  function setArena(size) {
+    const A = ARENAS[size] || ARENAS.m;
+    W = A.w; H = A.h; GW = W / CELL; GH = H / CELL; MS = W / 72;
+    if (mini.width !== GW) { mini.width = GW; mini.height = GH; mimg = mctx.createImageData(GW, GH); }
+  }
   let mapGroup = new THREE.Group(); scene.add(mapGroup);
   let pads = [], ramps = [];
 
@@ -635,7 +700,11 @@ body.touch .card .keys { display: none; }
 
   function buildMap() {
     scene.remove(mapGroup); mapGroup = new THREE.Group(); scene.add(mapGroup);
-    const M = MAPS[settings.map], tint = new THREE.Color(M.tint);
+    setArena(settings.size);
+    const M = MAPS[settings.map], tint = new THREE.Color(M.tint), T = M.theme;
+    skyMat.uniforms.top.value.set(T.sky[0]); skyMat.uniforms.mid.value.set(T.sky[1]); skyMat.uniforms.horizon.value.set(T.sky[2]);
+    scene.fog.color.set(T.fog); floor.material.color.set(T.floor);
+    buildArena(T);
     occStatic.fill(0); occH.fill(0);
     const GWl = W / .5, GHl = H / .5;
     const mark = (test, h) => {
@@ -650,7 +719,8 @@ body.touch .card .keys { display: none; }
       const cx = bx * MS, cz = bz * MS, w = bw * SZ, d = bd * SZ, h = bh * 1.4;
       mark((x, z) => Math.abs(x - cx) < w / 2 + .3 && Math.abs(z - cz) < d / 2 + .3, h);
       const tex = windowTex.clone(); tex.needsUpdate = true; tex.repeat.set(Math.max(1, Math.round(w / 2.5)), Math.max(1, Math.round(h / 2.5)));
-      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ map: h > 3.5 ? tex : null, color: h > 3.5 ? 0xffffff : 0x10142a }));
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), M.rock ? new THREE.MeshBasicMaterial({ color: 0x2a140c })
+        : new THREE.MeshBasicMaterial({ map: h > 3.5 ? tex : null, color: h > 3.5 ? T.window : 0x10142a }));
       body.position.set(cx, h / 2, cz); mapGroup.add(body);
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(body.geometry), edgeMat); edges.position.copy(body.position); mapGroup.add(edges);
       const cap = new THREE.Mesh(new THREE.BoxGeometry(w + .1, .08, d + .1), new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: .55 }));
@@ -662,8 +732,10 @@ body.touch .card .keys { display: none; }
       const px = ppx * MS, pz = ppz * MS, rad = prad * SZ, h = ph * 1.4;
       mark((x, z) => (x - px) ** 2 + (z - pz) ** 2 < (rad + .3) ** 2, h);
       const tex = windowTex.clone(); tex.needsUpdate = true; tex.repeat.set(Math.round(rad * 2), Math.round(h / 2.5));
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, h, 32), new THREE.MeshBasicMaterial({ map: tex }));
+      const geo = M.crystal ? new THREE.CylinderGeometry(rad * .55, rad, h, 6) : new THREE.CylinderGeometry(rad, rad, h, 32);
+      const body = new THREE.Mesh(geo, M.crystal ? new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: .3 }) : new THREE.MeshBasicMaterial({ map: tex, color: T.window }));
       body.position.set(px, h / 2, pz); mapGroup.add(body);
+      if (M.crystal) { const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: tint })); e.position.copy(body.position); mapGroup.add(e); continue; }
       for (const y of [.05, h * .5, h]) {
         const ring = new THREE.Mesh(new THREE.TorusGeometry(rad + .05, .06, 6, 48), new THREE.MeshBasicMaterial({ color: tint }));
         ring.rotation.x = Math.PI / 2; ring.position.set(px, y, pz); mapGroup.add(ring);
@@ -688,6 +760,78 @@ body.touch .card .keys { display: none; }
       mapGroup.add(grp);
     }
     buildPads(M.pads.map(([x, z]) => [x * MS, z * MS]));
+    buildLiving(M, tint);
+  }
+
+  // ---------- living arena: moving walls, energy gates, portals, boost lanes ----------
+  let movers = [], gates = [], portals = [], lanes = [];
+  const chevronTex = (() => {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    const g = c.getContext('2d'); g.fillStyle = '#fff';
+    for (const ox of [6, 34]) { g.beginPath(); g.moveTo(ox, 8); g.lineTo(ox + 18, 32); g.lineTo(ox, 56); g.lineTo(ox + 8, 56); g.lineTo(ox + 26, 32); g.lineTo(ox + 8, 8); g.closePath(); g.fill(); }
+    const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; return t;
+  })();
+  const PORTAL_COLORS = [0xb48cff, 0x46ffd2];
+  function buildLiving(M, tint) {
+    movers = (M.movers || []).map(m => {
+      const o = { ...m, x: m.x * MS, z: m.z * MS, w: m.w * SZ, d: m.d * SZ, h: m.h * 1.4, amp: m.amp * MS };
+      const grp = new THREE.Group();
+      const geo = new THREE.BoxGeometry(o.w, o.h, o.d);
+      const body = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x14080c })); body.position.y = o.h / 2; grp.add(body);
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0xff5a6e })); e.position.y = o.h / 2; grp.add(e);
+      for (const y of [o.h * .35, o.h * .7]) { const st = new THREE.Mesh(new THREE.BoxGeometry(o.w + .04, .12, o.d + .04), new THREE.MeshBasicMaterial({ color: 0xff5a6e })); st.position.y = y; grp.add(st); }
+      mapGroup.add(grp); o.obj = grp; return o;
+    });
+    gates = (M.gates || []).map(g => {
+      const len = g.len * MS, o = { ...g, x: g.x * MS, z: g.z * MS, h: 3.2, hx: g.along === 'x' ? len / 2 : .4, hz: g.along === 'x' ? .4 : len / 2 };
+      o.mat = new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: .5, side: THREE.DoubleSide, depthWrite: false });
+      const m = new THREE.Mesh(new THREE.BoxGeometry(len, o.h, .3), o.mat); m.position.set(o.x, o.h / 2, o.z);
+      if (g.along === 'z') m.rotation.y = Math.PI / 2;
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(len, .08, .5), new THREE.MeshBasicMaterial({ color: tint })); rail.position.set(o.x, .04, o.z); rail.rotation.y = m.rotation.y;
+      mapGroup.add(m, rail); return o;
+    });
+    portals = (M.portals || []).map((pp, i) => {
+      const col = PORTAL_COLORS[i % PORTAL_COLORS.length];
+      const ends = [pp.a, pp.b].map(([x, z]) => {
+        const grp = new THREE.Group(); grp.position.set(x * MS, 0, z * MS);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.6, .14, 10, 48), new THREE.MeshBasicMaterial({ color: col })); ring.position.y = 1.8; grp.add(ring);
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(1.45, 40), new THREE.MeshBasicMaterial({ map: padTex, color: col, transparent: true, opacity: .55, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false }));
+        disc.position.y = 1.8; grp.add(disc);
+        const base = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.9, 40), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .5, side: THREE.DoubleSide, depthWrite: false }));
+        base.rotation.x = -Math.PI / 2; base.position.y = .03; grp.add(base);
+        mapGroup.add(grp);
+        return { x: x * MS, z: z * MS, grp, disc };
+      });
+      return { a: ends[0], b: ends[1], col };
+    });
+    lanes = (M.lanes || []).map(l => {
+      const len = l.len * MS, o = { ...l, x: l.x * MS, z: l.z * MS, len };
+      o.tex = chevronTex.clone(); o.tex.needsUpdate = true; o.tex.repeat.set(Math.max(1, Math.round(len / 2.4)), 1);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(len, 2.4), new THREE.MeshBasicMaterial({ map: o.tex, color: tint, transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2; if (l.along === 'z') m.rotation.z = Math.PI / 2;
+      m.position.set(o.x, .025, o.z); mapGroup.add(m); return o;
+    });
+  }
+  const moverPos = (m, t) => { const off = m.amp * Math.sin(2 * Math.PI * (t / m.period + m.phase)); return m.axis === 'x' ? { x: m.x + off, z: m.z } : { x: m.x, z: m.z + off }; };
+  const gatePhase = (g, t) => (((t / g.period + g.off) % 1) + 1) % 1;
+  const gateClosed = (g, t) => gatePhase(g, t) >= .5;
+  const gateSoon = (g, t) => { const ph = gatePhase(g, t); return ph < .5 && ph >= .5 - 1 / g.period; };   // closing within a second
+  // anything moving or switching that blocks this spot right now: { h, cause } or null
+  function dynHit(x, z, t = gt) {
+    for (const m of movers) { const p = moverPos(m, t); if (Math.abs(x - p.x) < m.w / 2 + .3 && Math.abs(z - p.z) < m.d / 2 + .3) return { h: m.h, cause: 'mover' }; }
+    for (const g of gates) if (gateClosed(g, t) && Math.abs(x - g.x) < g.hx + .3 && Math.abs(z - g.z) < g.hz + .3) return { h: g.h, cause: 'gate' };
+    return null;
+  }
+  function updateLiving(dt) {
+    const live = state === 'play' || state === 'countdown' || state === 'paused' || state === 'between';
+    const t = live ? gt : clock;
+    for (const m of movers) { const p = moverPos(m, t); m.obj.position.set(p.x, 0, p.z); }
+    for (const g of gates) {
+      const closed = gateClosed(g, t), soon = gateSoon(g, t);
+      g.mat.opacity = closed ? .5 + .08 * Math.sin(clock * 10) : soon ? (Math.sin(clock * 22) > 0 ? .4 : .05) : .06;
+    }
+    for (const pp of portals) for (const e of [pp.a, pp.b]) { e.grp.rotation.y += dt * 1.1; e.disc.rotation.z -= dt * 3; }
+    for (const l of lanes) l.tex.offset.x -= dt * 1.6;
   }
 
   // ---------- booster pads ----------
@@ -833,6 +977,7 @@ body.touch .card .keys { display: none; }
   // is this spot blocked for rider r? (ignores r's own freshest wall right behind it)
   function blockedFor(r, x, z) {
     if (Math.abs(x) > W / 2 - .3 || Math.abs(z) > H / 2 - .3) return true;
+    if (dynHit(x, z)) return true;
     const c = cellOf(x, z); if (c < 0) return true;
     const o = occOwner[c];
     if (!o) return false;
@@ -893,6 +1038,7 @@ body.touch .card .keys { display: none; }
       const x = (Math.random() - .5) * (W - 8), z = (Math.random() - .5) * (H - 8);
       const c = cellOf(x, z); if (c < 0 || occOwner[c]) continue;
       if (pads.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 16) || ramps.some(rp => (rp.x - x) ** 2 + (rp.z - z) ** 2 < 30)) continue;
+      if (dynHit(x, z) || movers.length && movers.some(m => Math.abs(z - m.z) < 3) || portals.some(pp => [pp.a, pp.b].some(e => (e.x - x) ** 2 + (e.z - z) ** 2 < 16))) continue;
       if (riders.some(r => r.alive && (r.x - x) ** 2 + (r.z - z) ** 2 < 64)) continue;
       if ([[1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6]].some(([dx, dz]) => { const cc = cellOf(x + dx, z + dz); return cc < 0 || occOwner[cc] === STATIC; })) continue;
       addBox(x, z); return;
@@ -1027,7 +1173,7 @@ body.touch .card .keys { display: none; }
 
   function resetRound() {
     occOwner.set(occStatic); occTall.fill(0); clearBoxes();
-    const spawns = [[-28, 1.5, 0], [28, -1.5, Math.PI], [-1.5, -18, -Math.PI / 2], [1.5, 18, Math.PI / 2]].map(([x, z, th]) => [x * MS, z * MS, th]);
+    const spawns = (MAPS[settings.map].spawns || DEFAULT_SPAWNS).map(([x, z, th]) => [x * MS, z * MS, th]);
     riders.forEach((r, i) => {
       placeRider(r, ...spawns[i]);
       r.keyL = r.keyR = r.keyU = r.keyD = false; r.boostKey = false; r.brakeKey = false; r.killer = null; r.shield = 0;
@@ -1229,6 +1375,26 @@ body.touch .card .keys { display: none; }
         explode(p.x, .2, p.z, PAD_COLOR, 70, .6);
         play('pad', p.x, p.z);
       }
+      // boost lanes: free turbo while you ride on one
+      if (!r.air) for (const l of lanes) {
+        const along = l.along === 'x' ? Math.abs(r.x - l.x) : Math.abs(r.z - l.z), across = l.along === 'x' ? Math.abs(r.z - l.z) : Math.abs(r.x - l.x);
+        if (along < l.len / 2 && across < 1.3) { r.turbo = Math.max(r.turbo, .35); break; }
+      }
+      // portals: ride into one end, come out of the other still facing the same way (a gap is left in your wall)
+      if (gt >= (r.portalCd || 0)) portalLoop: for (const pp of portals) for (const [a, b] of [[pp.a, pp.b], [pp.b, pp.a]]) {
+        if ((r.x - a.x) ** 2 + (r.z - a.z) ** 2 > 2.6) continue;
+        explode(a.x, 1.5, a.z, '#' + new THREE.Color(pp.col).getHexString(), 40, .4);
+        r.x = b.x + fwdX(r.th) * 2.6; r.z = b.z + fwdZ(r.th) * 2.6;
+        if (blockedFor(r, r.x + fwdX(r.th) * 3, r.z + fwdZ(r.th) * 3)) {      // exit facing a wall: turn toward the middle
+          r.th = r.vh = Math.atan2(b.z, -b.x); r.x = b.x + fwdX(r.th) * 2.6; r.z = b.z + fwdZ(r.th) * 2.6;
+        }
+        r.pts.push({ x: r.x - fwdX(r.th) * REAR, z: r.z - fwdZ(r.th) * REAR, air: true });
+        const n = r.pts.length; commitSeg(r, r.pts[n - 2], r.pts[n - 1], r.ptBase + n - 2); trimTrail(r);
+        r.portalCd = gt + 1.2;
+        explode(b.x, 1.5, b.z, '#' + new THREE.Color(pp.col).getHexString(), 40, .4);
+        play('portal', b.x, b.z);
+        break portalLoop;
+      }
       // ramps launch you (free, no jump charge used)
       if (!r.air && gt - (r.lastRamp ?? -9) > .5) for (const rp of ramps) {
         const along = rp.along === 'x' ? Math.abs(r.x - rp.x) : Math.abs(r.z - rp.z);
@@ -1248,6 +1414,7 @@ body.touch .card .keys { display: none; }
         const c = cellOf(fx, fz);
         if (Math.abs(r.x) > W / 2 - .3 || Math.abs(r.z) > H / 2 - .3) dead.set(r, { cause: 'edge' });
         else if (c >= 0 && occOwner[c] === STATIC && occH[c] > r.y - .2) dead.set(r, { cause: 'building' });
+        else if (dynHit(fx, fz) && dynHit(fx, fz).h > r.y - .2) dead.set(r, { cause: dynHit(fx, fz).cause });
         // mega walls are too tall to jump
         else if (c >= 0 && occOwner[c] > 0 && occOwner[c] <= 4 && occOwner[c] !== r.id + 1 && occTall[c] && r.y < MEGA_H - .2 && !(r.ghost > 0) && !(r.shield > 0))
           dead.set(r, { cause: 'trail', killer: riders[occOwner[c] - 1] });
@@ -1277,6 +1444,7 @@ body.touch .card .keys { display: none; }
 
   function hitWho(r, x, z) {
     if (Math.abs(x) > W / 2 - .3 || Math.abs(z) > H / 2 - .3) return { cause: 'edge' };
+    const dh = dynHit(x, z); if (dh) return { cause: dh.cause };
     const c = cellOf(x, z); if (c < 0) return { cause: 'edge' };
     const o = occOwner[c];
     if (!o) return null;
@@ -1291,7 +1459,7 @@ body.touch .card .keys { display: none; }
     if (!r.alive) return;
     if (r.armor) {                                      // Shield power-up soaks one crash
       r.armor = false; r.shield = 1.2;
-      if (hit.cause === 'building' || hit.cause === 'edge') {   // bounce back and turn around
+      if (['building', 'edge', 'gate', 'mover'].includes(hit.cause)) {   // bounce back and turn around
         r.x -= fwdX(r.th) * 1.6; r.z -= fwdZ(r.th) * 1.6;
         r.x = Math.max(-W / 2 + 1.2, Math.min(W / 2 - 1.2, r.x)); r.z = Math.max(-H / 2 + 1.2, Math.min(H / 2 - 1.2, r.z));
         r.th += Math.PI; r.vh = r.th; r.angVel = 0; r.speed = SPEED * .5; r.kx = r.kz = 0;
@@ -1321,7 +1489,7 @@ body.touch .card .keys { display: none; }
       k.kills++; k.streak++; k.bestStreak = Math.max(k.bestStreak, k.streak);
       if (dm) k.score++;
       r.killer = k;
-      const into = { own: 'their own wall', building: 'a building', edge: 'the arena wall', trail: 'a wall' }[hit.cause] || 'a wall';
+      const into = { own: 'their own wall', building: 'a building', edge: 'the arena wall', trail: 'a wall', gate: 'an energy gate', mover: 'a moving wall' }[hit.cause] || 'a wall';
       addFeed(hit.shunted ? `${tag(k)} shunted ${tag(r)} into ${into}` : `${tag(k)} cut off ${tag(r)}`, dm ? '+1' : '');
       r.deathMsg = hit.shunted ? `<span style="color:${k.color}">${k.name}</span> shunted you into ${into}` : `<span style="color:${k.color}">${k.name}</span> cut you off`;
       onKill(k, r);
@@ -1333,7 +1501,7 @@ body.touch .card .keys { display: none; }
     } else {
       r.crashes++;
       if (dm) r.score--;
-      const what = { own: 'hit their own wall', building: 'hit a building', edge: 'hit the arena wall' }[hit.cause] || 'crashed';
+      const what = { own: 'hit their own wall', building: 'hit a building', edge: 'hit the arena wall', gate: 'hit an energy gate', mover: 'got hit by a moving wall' }[hit.cause] || 'crashed';
       addFeed(`${tag(r)} ${what}`, dm ? '−1' : '');
       r.deathMsg = 'You ' + what.replace('their own', 'your own');
     }
@@ -1577,6 +1745,11 @@ body.touch .card .keys { display: none; }
     };
     for (const p of pads) if (p.ready) dot(p.x, p.z, [140, 130, 80], 1);
     for (const b of boxes) dot(b.x, b.z, [159, 247, 216], 1);
+    const rect = (x0, z0, x1, z1, rgb) => { for (let z = z0; z <= z1; z += CELL) for (let x = x0; x <= x1; x += CELL) { const c = cellOf(x, z); if (c >= 0) { const j = c * 4; d[j] = rgb[0]; d[j + 1] = rgb[1]; d[j + 2] = rgb[2]; d[j + 3] = 255; } } };
+    for (const l of lanes) { const hx = l.along === 'x' ? l.len / 2 : 1.2, hz = l.along === 'x' ? 1.2 : l.len / 2; rect(l.x - hx, l.z - hz, l.x + hx, l.z + hz, [40, 70, 80]); }
+    for (const m of movers) { const q = moverPos(m, gt); rect(q.x - m.w / 2, q.z - m.d / 2, q.x + m.w / 2, q.z + m.d / 2, [255, 90, 110]); }
+    for (const g of gates) if (gateClosed(g, gt)) rect(g.x - g.hx, g.z - g.hz, g.x + g.hx, g.z + g.hz, [230, 230, 255]);
+    for (const pp of portals) { const c = new THREE.Color(pp.col); for (const e of [pp.a, pp.b]) dot(e.x, e.z, [c.r * 255, c.g * 255, c.b * 255], 2); }
     for (const r of riders) if (r.alive) dot(r.x, r.z, [255, 255, 255], 1);
     mctx.putImageData(mimg, 0, 0);
   }
@@ -1748,7 +1921,7 @@ body.touch .card .keys { display: none; }
       ['watch', 'Watch', 'Bots race, you spectate'],
     ];
     const canStart = !online || (net.role === 'host' && net.status === 'open');
-    const summary = guest ? '' : `<p class="summary">${RULE_LABEL[settings.rules]}${dm ? ` · first to ${settings.target}` : ''} · ${MAPS[settings.map].label} · ${settings.level} bots · ${STEER[settings.steer].label} handling <button id="toMatch" class="linkish">Change</button></p>`;
+    const summary = guest ? '' : `<p class="summary">${RULE_LABEL[settings.rules]}${dm ? ` · first to ${settings.target}` : ''} · ${MAPS[settings.map].label} (${ARENAS[settings.size].label.toLowerCase()}) · ${settings.level} bots · ${STEER[settings.steer].label} handling <button id="toMatch" class="linkish">Change</button></p>`;
     const playTab = `
       <div class="modes">${modes.map(([id, t, d]) => `<button id="m-${id}" class="${settings.mode === id ? 'on' : ''}" aria-pressed="${settings.mode === id}">${t}<small>${d}</small></button>`).join('')}</div>
       ${onlinePanel}
@@ -1764,6 +1937,10 @@ body.touch .card .keys { display: none; }
       ${dm ? `<div class="label">Points to win</div><div class="row">${[5, 10, 20].map(n => pick('k-' + n, settings.target === n, n)).join('')}</div>` : ''}
       <div class="label">Map</div>
       <div class="row">${Object.entries(MAPS).map(([k, v]) => pick('map-' + k, settings.map === k, v.label)).join('')}</div>
+      <p class="hint">${MAPS[settings.map].desc}</p>
+      <div class="label">Arena size</div>
+      <div class="row">${Object.entries(ARENAS).map(([k, v]) => pick('sz-' + k, settings.size === k, v.label)).join('')}</div>
+      <p class="hint">Small suits 2 riders, Large gives 4 riders plenty of room.</p>
       <div class="label">Bot difficulty</div>
       <div class="row">${['easy', 'normal', 'hard'].map(l => pick('l-' + l, settings.level === l, l)).join('')}</div>
       <div class="label">Handling</div>
@@ -1812,6 +1989,7 @@ body.touch .card .keys { display: none; }
     ['easy', 'normal', 'hard'].forEach(l => q('#l-' + l).onclick = () => { settings.level = l; showMenu(); });
     Object.keys(TRAILS).forEach(k => q('#t-' + k).onclick = () => { settings.trail = k; showMenu(); });
     Object.keys(MAPS).forEach(k => q('#map-' + k).onclick = () => { settings.map = k; buildMap(); resetRound(); showMenu(); });
+    Object.keys(ARENAS).forEach(k => q('#sz-' + k).onclick = () => { settings.size = k; buildMap(); resetRound(); showMenu(); });
     Object.keys(STEER).forEach(k => q('#st-' + k).onclick = () => { settings.steer = k; showMenu(); });
     bindOptions(showMenu);
     (card.querySelector('#start') || card.querySelector('#host') || card.querySelector('#leave') || card.querySelector('#tab-' + menuTab) || {}).focus?.();
@@ -1825,8 +2003,8 @@ body.touch .card .keys { display: none; }
     if (net.role === 'host') {                           // friends take over bot slots
       for (const c of net.conns) { const r = riders[c.slot]; if (!r) continue; r.human = true; r.remote = true; r.name = c.name; }
       renderScores();
-      const { map, rules, target, trail, steer, level } = settings;
-      netSendAll({ t: 'start', settings: { map, rules, target, trail, steer, level }, names: riders.map(r => r.name), humans: riders.map(r => r.human) });
+      const { map, rules, target, trail, steer, level, size } = settings;
+      netSendAll({ t: 'start', settings: { map, rules, target, trail, steer, level, size }, names: riders.map(r => r.name), humans: riders.map(r => r.human) });
     }
     beginRound();
   }
@@ -2256,7 +2434,7 @@ body.touch .card .keys { display: none; }
   }
   function guestStart(d) {
     const s = d.settings || {};
-    for (const k of ['map', 'rules', 'target', 'trail', 'steer', 'level']) if (s[k] != null) settings[k] = s[k];
+    for (const k of ['map', 'rules', 'target', 'trail', 'steer', 'level', 'size']) if (s[k] != null) settings[k] = s[k];
     settings.mode = 'online';
     buildMap(); makeRiders();
     riders.forEach((r, i) => { r.name = cleanName(d.names[i]) || r.name; r.human = !!d.humans[i]; r.net = null; });
@@ -2316,7 +2494,9 @@ body.touch .card .keys { display: none; }
     const ex = x - fwdX(th) * REAR, ez = z - fwdZ(th) * REAR;
     const last = r.pts[r.pts.length - 1], d = Math.hypot(ex - last.x, ez - last.z);
     if (d < SEG_LEN) return;
-    if (d > 12) { guestResetTrail(r, x, z, th); return; }
+    if (d > 12) {                                        // teleported: leave a gap rather than a long straight wall
+      r.pts.push({ x: ex, z: ez, air: true }); const m = r.pts.length; commitSeg(r, r.pts[m - 2], r.pts[m - 1], r.ptBase + m - 2); trimTrail(r); return;
+    }
     const n = Math.max(1, Math.round(d / SEG_LEN)), lx = last.x, lz = last.z;
     for (let i = 1; i <= n; i++) {
       r.pts.push({ x: lx + (ex - lx) * i / n, z: lz + (ez - lz) * i / n, air: r.air, mega: r.megaNow });
@@ -2386,7 +2566,7 @@ body.touch .card .keys { display: none; }
       updateHud();
     }
     if (state !== 'paused') { updateRiders(dt); updateBursts(dt); }
-    updatePads(clock); updateBoxes(clock); Sound.update();
+    updatePads(clock); updateBoxes(clock); updateLiving(dt); Sound.update();
     document.body.classList.toggle('ingame', state === 'play' || state === 'countdown' || state === 'paused' || state === 'between');
     if (state === 'play') updateTouch();
     if (!mini.hidden) drawMini();
