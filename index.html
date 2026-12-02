@@ -1645,7 +1645,7 @@ body.touch .card .keys { display: none; }
       : `<span>${k('left')} ${k('right')} steer</span><span>${k('jump')} jump</span><span>${k('brake')} brake</span><span>${k('shuntL')} ${k('shuntR')} shunt</span><span>${k('power')} power-up</span><span>${k('boost')} boost</span><span>${k('camera')} camera</span><span><kbd>Tab</kbd> scores</span><span>${k('pause')} pause</span>`;
     return duo
       ? '<div><b>P1</b> steer <kbd>A</kbd> <kbd>D</kbd>, jump <kbd>W</kbd>, brake <kbd>S</kbd>, shunt <kbd>Q</kbd> / <kbd>E</kbd>, power-up <kbd>F</kbd>, boost <kbd>Shift</kbd></div><div><b>P2</b> steer <kbd>←</kbd> <kbd>→</kbd>, jump <kbd>↑</kbd>, brake <kbd>↓</kbd>, shunt <kbd>,</kbd> / <kbd>.</kbd>, power-up <kbd>;</kbd>, boost <kbd>Enter</kbd></div><div>Overhead view: P1 jump <kbd>R</kbd> brake <kbd>X</kbd>; P2 jump <kbd>/</kbd> brake <kbd>\\</kbd></div><div><kbd>V</kbd> or <kbd>C</kbd> cycles cameras, <kbd>1</kbd>–<kbd>6</kbd> picks one. Hold <kbd>Tab</kbd> for the scoreboard. Pause <kbd>P</kbd></div>'
-      : `<div>Hold ${k('left')} / ${k('right')} to steer. ${k('jump')} jumps: tap for a hop, hold to fly higher over walls</div><div>${k('brake')} brakes hard and turns tighter. ${k('shuntL')} / ${k('shuntR')} shunt left / right: if a rider you knock crashes within 2.5 s, the kill is yours</div><div>Ride through a <b>?</b> box for a random power-up and fire it with ${k('power')}. Hold ${k('boost')} to boost</div><div>${k('camera')} changes camera (<kbd>1</kbd>–<kbd>6</kbd> picks one). Hold <kbd>Tab</kbd> for the scoreboard. ${k('pause')} pauses</div><div>Change any key in Options → Keyboard</div>`;
+      : `<div>Hold ${k('left')} / ${k('right')} to steer. ${k('jump')} jumps: tap for a hop, hold to fly higher over walls</div><div>${k('brake')} brakes hard and turns tighter. ${k('shuntL')} / ${k('shuntR')} shunt left / right: if a rider you knock crashes within 2.5 s, the kill is yours</div><div>Ride through a <b>?</b> box for a random power-up and fire it with ${k('power')}. Hold ${k('boost')} to boost</div><div>${k('camera')} changes camera (<kbd>1</kbd>–<kbd>6</kbd> picks one). Hold <kbd>Tab</kbd> for the scoreboard. ${k('pause')} pauses</div><div>Change any key in Settings → Keyboard</div>`;
   }
 
 
@@ -1774,7 +1774,7 @@ body.touch .card .keys { display: none; }
 
     card.innerHTML = `
       <h2>Lightline</h2>
-      <div class="tabs" role="tablist">${tab('play', 'Play')}${tab('match', 'Match')}${tab('options', 'Options')}</div>
+      <div class="tabs" role="tablist">${tab('play', 'Play')}${tab('match', 'Match')}${tab('options', 'Settings')}</div>
       <div class="tabbody" role="tabpanel">${menuTab === 'play' ? playTab : menuTab === 'match' ? matchTab : optionsTab}</div>`;
 
     const q = sel => card.querySelector(sel) || {};
