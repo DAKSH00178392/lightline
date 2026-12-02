@@ -102,6 +102,9 @@ h1 span { color: var(--p1); }
 .card input:focus-visible { outline: 2px solid var(--p4); outline-offset: 1px; }
 .card .netmsg { color: #ff8f9c; }
 .qr { display: flex; justify-content: center; }
+.padqrs { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.padqr { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.padok { color: #9ff7d8; font-weight: 700; }
 .qr img { width: 176px; height: 176px; image-rendering: pixelated; background: #fff; padding: 6px; border-radius: 6px; }
 #padStatus { display: none; position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); text-align: center; pointer-events: none;
   font: 700 1rem var(--display); letter-spacing: .08em; text-transform: uppercase; max-width: 46%; }
@@ -379,7 +382,8 @@ body.touch .card .keys { display: none; }
   let riders = [], state = 'menu', gt = 0, physAcc = 0, lastT = performance.now(), clock = 0;
   let camIdx = 0, roundMsg = '';
   const camMode = () => CAMS[camIdx].id;
-  const PAD_MODE = ((/^#pad-([A-Za-z0-9]{4})$/.exec(location.hash) || [])[1] || '').toUpperCase() || null;   // this phone is a controller for a PC
+  const PAD_HASH = /^#pad-([A-Za-z0-9]{4})(?:-([12]))?$/.exec(location.hash) || [];
+  const PAD_MODE = (PAD_HASH[1] || '').toUpperCase() || null, PAD_SLOT = +(PAD_HASH[2] || 0);   // this phone is a controller for a PC (slot 1/2 = split-screen player)
   let meIdx = 0;                                        // which rider this browser controls (a friend online gets another slot)
   const me = () => riders[meIdx] || riders[0];
   const isLocal = r => settings.mode === 'online' ? r.id === meIdx : r.human;
@@ -2399,13 +2403,17 @@ body.touch .card .keys { display: none; }
       ${t ? touch : keyboard + touch}
       ${PAD_MODE ? '' : `<div class="label">Phone as controller</div>
       <div id="padPanel" class="tabbody">${
-        !padLink.status ? '<p class="hint">Use your phone as the gamepad for this computer. Works on the website, not inside Claude.</p><div class="row"><button id="padStart">Connect a phone</button></div>'
+        !padLink.status ? `<p class="hint">Use your phone as the gamepad for this computer${settings.mode === 'duo' ? '. In split screen, each player can connect their own phone' : ''}. Works on the website, not inside Claude.</p><div class="row"><button id="padStart">Connect ${settings.mode === 'duo' ? 'phones' : 'a phone'}</button></div>`
         : padLink.status === 'opening' ? '<p class="hint">Getting a code…</p>'
-        : padLink.status === 'waiting' ? `${padLink.qr ? `<div class="qr"><img src="${padLink.qr}" alt="QR code that opens the phone controller"></div>` : ''}
-            <p class="hint">Scan this with your phone camera, or open this link on your phone:</p>
-            <div class="row"><input id="padUrl" readonly value="${padUrl()}" aria-label="Phone controller link" style="flex:1;min-width:0"><button id="padCopy">Copy</button></div>
-            <p class="hint">Waiting for the phone… (code ${padLink.code})</p><div class="row"><button id="padStop">Cancel</button></div>`
-        : padLink.status === 'connected' ? `<p>Phone connected. It drives <b>${padTarget() ? padTarget().name : 'you'}</b>${settings.mode === 'duo' ? ' (player 2)' : ''}.</p><div class="row"><button id="padStop">Disconnect phone</button></div>`
+        : padLink.status === 'open' ? `<div class="padqrs">${padSlots().map(slot => {
+            const conn = padLink.conns[slot], who = padTarget(slot);
+            return `<div class="padqr"><div class="label">${slot ? 'Player ' + slot + ' phone' : 'Your phone'}</div>${conn && conn.open
+              ? `<p class="padok">Connected: drives ${who ? who.name : 'you'}</p>`
+              : `${padLink.qr[slot] ? `<div class="qr"><img src="${padLink.qr[slot]}" alt="QR code that opens the phone controller${slot ? ' for player ' + slot : ''}"></div>` : ''}
+                 <div class="row"><input id="padUrl${slot}" readonly value="${padUrl(slot)}" aria-label="Phone controller link" style="flex:1;min-width:0"><button id="padCopy${slot}">Copy</button></div>
+                 <p class="hint">Waiting for the phone…</p>`}</div>`; }).join('')}</div>
+            <p class="hint">Scan with the phone's camera. Code ${padLink.code}.</p>
+            <div class="row"><button id="padStop">${padConnCount() ? 'Disconnect phones' : 'Cancel'}</button></div>`
         : `<p class="netmsg">${padLink.status}</p><div class="row"><button id="padStart">Try again</button></div>`
       }</div>`}
       <div class="label">Game controller</div>
@@ -2432,7 +2440,7 @@ body.touch .card .keys { display: none; }
     const qq = sel => card.querySelector(sel);
     if (qq('#padStart')) qq('#padStart').onclick = () => { startPadLink(); rerender(); };
     if (qq('#padStop')) qq('#padStop').onclick = () => { stopPadLink(); rerender(); };
-    if (qq('#padCopy')) qq('#padCopy').onclick = () => { const i = qq('#padUrl'); navigator.clipboard.writeText(i.value).then(() => { qq('#padCopy').textContent = 'Copied'; }).catch(() => i.select()); };
+    for (const slot of [0, 1, 2]) if (qq('#padCopy' + slot)) qq('#padCopy' + slot).onclick = () => { const i = qq('#padUrl' + slot); navigator.clipboard.writeText(i.value).then(() => { qq('#padCopy' + slot).textContent = 'Copied'; }).catch(() => i.select()); };
     const q = sel => card.querySelector(sel) || {};
     const set = (k, v) => () => { opts[k] = v; saveOpts(); applyOpts(); rerender(); };
     for (const v of ['auto', 'on', 'off']) q('#tc-' + v).onclick = set('touch', v);
@@ -2539,7 +2547,7 @@ body.touch .card .keys { display: none; }
     for (const t of ['play', 'match', 'options']) q('#tab-' + t).onclick = () => { menuTab = t; showMenu(); };
     q('#toMatch').onclick = () => { menuTab = 'match'; showMenu(); };
     // play
-    for (const [id] of modes) q('#m-' + id).onclick = () => { if (id !== 'online') leaveOnline(); settings.mode = id; showMenu(); };
+    for (const [id] of modes) q('#m-' + id).onclick = () => { if (id !== 'online') leaveOnline(); const was = settings.mode; settings.mode = id; if (padLink.status === 'open' && (was === 'duo') !== (id === 'duo')) makePadQrs(); showMenu(); };
     const nm = card.querySelector('#nm'), jc = card.querySelector('#jc');
     if (nm) nm.oninput = () => { playerName = cleanName(nm.value); try { localStorage.setItem('lightline-name', playerName); } catch (e) { /* storage blocked */ } };
     if (jc) { jc.oninput = () => { joinCode = jc.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); }; jc.onkeydown = e => { if (e.key === 'Enter') { e.stopPropagation(); joinGame(joinCode); } }; }
@@ -2834,30 +2842,33 @@ body.touch .card .keys { display: none; }
   }
 
   // ---------- phone as controller ----------
-  // The PC opens a code; the phone scans a QR link (...#pad-CODE), becomes a controller screen and sends its
-  // touch input to the PC ~30 times a second over a direct connection (same PeerJS service as online play).
-  const padLink = { peer: null, conn: null, code: '', status: '', qr: '' };
-  const padTarget = () => settings.mode === 'duo' ? riders[1] : me();
-  const padUrl = () => location.href.split('#')[0] + '#pad-' + padLink.code;
+  // The PC opens a code; each phone scans a QR link (...#pad-CODE, or #pad-CODE-1 / -2 for split-screen players),
+  // becomes a controller screen and sends its touch input to the PC ~30 times a second over a direct connection.
+  const padLink = { peer: null, conns: {}, code: '', status: '', qr: {} };
+  const padSlots = () => settings.mode === 'duo' ? [1, 2] : [0];
+  const padTarget = slot => slot === 1 ? riders[0] : slot === 2 ? riders[1] : settings.mode === 'duo' ? riders[1] : me();
+  const padUrl = slot => location.href.split('#')[0] + '#pad-' + padLink.code + (slot ? '-' + slot : '');
+  const padConnCount = () => Object.values(padLink.conns).filter(c => c && c.open).length;
   let optRerender = null;
   const padRerender = () => { if (!overlay.hidden && card.querySelector('#padPanel') && optRerender) optRerender(); };
   function stopPadLink() {
     try { if (padLink.peer) padLink.peer.destroy(); } catch (e) { /* closed */ }
-    Object.assign(padLink, { peer: null, conn: null, code: '', status: '', qr: '' }); clearPadInput();
+    Object.assign(padLink, { peer: null, conns: {}, code: '', status: '', qr: {} }); clearPadInput();
   }
-  function clearPadInput() { for (const r of riders) if (r.padFromPhone) { r.padSteer = r.padDirX = r.padDirZ = 0; r.padBoost = r.padBrake = false; r.padFromPhone = false; } }
+  function clearPadInput(only) { for (const r of riders) if (r.padFromPhone && (!only || r === only)) { r.padSteer = r.padDirX = r.padDirZ = 0; r.padBoost = r.padBrake = false; r.padFromPhone = false; } }
+  function makePadQrs() {
+    padLink.qr = {};
+    for (const slot of padSlots()) {
+      try { const qr = qrcode(0, 'M'); qr.addData(padUrl(slot)); qr.make(); padLink.qr[slot] = qr.createDataURL(4, 2); } catch (e) { /* no QR */ }
+    }
+  }
   function startPadLink() {
     stopPadLink();
     if (typeof Peer === 'undefined') { padLink.status = 'The connection library did not load. Check your internet connection.'; padRerender(); return; }
     padLink.code = Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
     padLink.status = 'opening';
     const peer = padLink.peer = new Peer(ROOM_PREFIX + 'pad-' + padLink.code);
-    peer.on('open', () => {
-      if (padLink.peer !== peer) return;
-      padLink.status = 'waiting';
-      try { const qr = qrcode(0, 'M'); qr.addData(padUrl()); qr.make(); padLink.qr = qr.createDataURL(5, 2); } catch (e) { padLink.qr = ''; }
-      padRerender();
-    });
+    peer.on('open', () => { if (padLink.peer !== peer) return; padLink.status = 'open'; makePadQrs(); padRerender(); });
     peer.on('error', err => {
       if (padLink.peer !== peer) return;
       if (err.type === 'unavailable-id') { startPadLink(); return; }
@@ -2865,17 +2876,22 @@ body.touch .card .keys { display: none; }
       padLink.status = netError(err); padRerender();
     });
     peer.on('connection', conn => {
+      const slot = +((conn.metadata && conn.metadata.slot) || 0);
       conn.on('open', () => {
-        if (padLink.conn && padLink.conn !== conn) { try { padLink.conn.close(); } catch (e) { /* closed */ } }
-        padLink.conn = conn; padLink.status = 'connected';
-        const t = padTarget(); conn.send({ t: 'hello', who: t ? t.name : 'you' });
-        toast('Phone controller connected'); padRerender();
+        const old = padLink.conns[slot]; if (old && old !== conn) { try { old.close(); } catch (e) { /* closed */ } }
+        padLink.conns[slot] = conn; conn.padSlot = slot;
+        const t = padTarget(slot); conn.send({ t: 'hello', who: t ? t.name : 'you' });
+        toast(`Phone controller connected${slot ? ' for P' + slot : ''}`); padRerender();
       });
-      conn.on('data', onPadData);
-      conn.on('close', () => { if (padLink.conn !== conn) return; padLink.conn = null; padLink.status = 'waiting'; clearPadInput(); toast('Phone controller disconnected'); padRerender(); });
+      conn.on('data', d => onPadData(conn, d));
+      conn.on('close', () => {
+        if (padLink.conns[slot] !== conn) return;
+        delete padLink.conns[slot]; clearPadInput(padTarget(slot));
+        toast(`Phone controller disconnected${slot ? ' (P' + slot + ')' : ''}`); padRerender();
+      });
     });
   }
-  function onPadData(d) {
+  function onPadData(conn, d) {
     if (!d || typeof d !== 'object') return;
     if (d.t === 'cmd') {
       if (d.c === 'cam') setCam(camIdx + 1);
@@ -2883,7 +2899,7 @@ body.touch .card .keys { display: none; }
       return;
     }
     if (d.t !== 'in') return;
-    const r = padTarget(); if (!r) return;
+    const r = padTarget(conn.padSlot || 0); if (!r) return;
     const cl = v => Math.max(-1, Math.min(1, +v || 0)), lr = (d.r ? 1 : 0) - (d.l ? 1 : 0);
     r.padFromPhone = true;
     r.padSteer = cl(d.ts) || lr; r.padDirX = cl(d.tx) || lr; r.padDirZ = cl(d.tz);
@@ -2892,11 +2908,13 @@ body.touch .card .keys { display: none; }
     if (d.s === 1 || d.s === -1) shunt(r, d.s);
     if (d.p) usePowerKey(r);
   }
-  function padBuzz(name, forId) {                        // the phone vibrates for its rider's crash and kills
-    const t = padTarget();
-    if (!padLink.conn || !padLink.conn.open || !t || forId !== t.id) return;
+  function padBuzz(name, forId) {                        // each phone vibrates for its own rider's crash and kills
     const ms = { death: 140, kill: 45, streak: 80 }[name];
-    if (ms) padLink.conn.send({ t: 'buzz', ms });
+    if (!ms || forId == null) return;
+    for (const conn of Object.values(padLink.conns)) {
+      const t = padTarget(conn.padSlot || 0);
+      if (conn.open && t && t.id === forId) conn.send({ t: 'buzz', ms });
+    }
   }
 
   // ----- the phone side: a controller screen
@@ -2913,7 +2931,7 @@ body.touch .card .keys { display: none; }
     if (typeof Peer === 'undefined') { say('Could not load the connection library', 'Check your internet connection and scan again.'); return; }
     const peer = new Peer();
     peer.on('open', () => {
-      const c = padPhone.conn = peer.connect(ROOM_PREFIX + 'pad-' + code, { reliable: true });
+      const c = padPhone.conn = peer.connect(ROOM_PREFIX + 'pad-' + code, { reliable: true, metadata: { slot: PAD_SLOT } });
       c.on('open', () => say('Phone controller connected', 'Play on your PC screen'));
       c.on('data', d => {
         if (d && d.t === 'hello') say('Phone controller connected', `You are driving ${String(d.who || '').replace(/[<>&"]/g, '')} on the PC`);
