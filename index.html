@@ -1,6 +1,9 @@
 <!doctype html>
 <html lang="en">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05060c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="description" content="Lightline: a 3D neon light-cycle arena. Ride, cut rivals off, and play online with friends using a room code.">
 <meta charset="utf-8">
 <title>Lightline Arena</title>
@@ -140,15 +143,86 @@ button.go { background: var(--p1); border-color: var(--p1); color: var(--bg); fo
 .keys { font-size: .74rem; color: var(--dim); line-height: 1.8; text-align: left; }
 kbd { font-family: var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3px; padding: 0 5px; color: var(--fg); }
 footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; font-size: .72rem; color: var(--dim); }
-#pad { display: none; justify-content: space-between; gap: 8px; align-items: center; }
-#pad button { height: 60px; font-size: 1.2rem; padding: 0 22px; touch-action: none; }
-#pad .mid { display: flex; flex-direction: column; gap: 6px; }
-#pad .mid .r2 { display: flex; gap: 6px; justify-content: center; }
-#pad .mid button { font-size: .72rem; padding: 0 9px; height: 42px; }
-#pad #brakeBtn { border-color: #ff2a3a; color: #ff6b76; }
-#pad #boostBtn { border-color: var(--p1); color: var(--p1); }
-#pad #jumpBtn { border-color: var(--pad); color: var(--pad); }
-@media (pointer: coarse) { #pad { display: flex; } footer { display: none; } #mini { width: 108px; height: 72px; } }
+/* ----- menu tabs and mode cards ----- */
+.card.menu { max-width: 500px; }
+.tabs { display: flex; gap: 4px; justify-content: center; border-bottom: 1px solid var(--line); }
+.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 16px; }
+.tabs button.on { border-bottom-color: var(--p1); color: var(--p1); }
+.tabbody { display: flex; flex-direction: column; gap: 12px; }
+.modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.modes button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px 12px; }
+.modes button small { font: 500 .68rem var(--mono); letter-spacing: 0; text-transform: none; color: var(--dim); }
+.summary { font-size: .76rem; }
+.card .hint { font-size: .74rem; }
+button.linkish { border: 0; padding: 0 4px; font-size: .74rem; color: var(--p4); text-decoration: underline; }
+.codein { width: 7.5em; text-transform: uppercase; letter-spacing: .2em; text-align: center; }
+
+/* ----- touch controls (phones) ----- */
+#touch { position: absolute; inset: 0; pointer-events: none; display: none;
+  --sl: max(14px, env(safe-area-inset-left, 0px)); --sr: max(14px, env(safe-area-inset-right, 0px)); --sb: max(12px, env(safe-area-inset-bottom, 0px)); }
+body.touch.ingame #touch { display: block; }
+#touch .tb { pointer-events: auto; position: absolute; border-radius: 50%; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: rgba(13, 16, 32, .5); border: 2px solid rgba(217, 222, 245, .32); color: var(--fg); font: 700 .74rem var(--display); letter-spacing: .06em;
+  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+#touch .tb.on { background: rgba(217, 222, 245, .28); border-color: var(--fg); }
+#touch .tb.cd { opacity: .4; }
+#touch .tb small { font: 500 .52rem var(--mono); letter-spacing: .08em; color: var(--dim); }
+#tJump { width: 86px; height: 86px; right: var(--sr); bottom: var(--sb); border-color: rgba(255, 243, 176, .6); color: var(--pad); font-size: .86rem; }
+#tBoost { width: 68px; height: 68px; right: calc(var(--sr) + 98px); bottom: var(--sb); border-color: rgba(255, 63, 164, .6); color: var(--p1); }
+#tPower { width: 66px; height: 66px; right: calc(var(--sr) + 10px); bottom: calc(var(--sb) + 98px); font-size: .62rem; text-align: center; line-height: 1.1; }
+#tPower.ready { border-color: #9ff7d8; color: #9ff7d8; box-shadow: 0 0 14px rgba(159, 247, 216, .45); }
+#tShL, #tShR { width: 50px; height: 50px; bottom: calc(var(--sb) + 86px); font-size: 1rem; }
+#tShR { right: calc(var(--sr) + 90px); }
+#tShL { right: calc(var(--sr) + 148px); }
+#tBrake { width: 56px; height: 56px; right: calc(var(--sr) + 180px); bottom: var(--sb); border-color: rgba(255, 42, 58, .6); color: #ff8f9c; }
+#tCam, #tPause { width: 44px; height: 34px; border-radius: 6px; top: max(8px, env(safe-area-inset-top, 0px)); font-size: .64rem; }
+#tPause { right: calc(var(--sr) + 108px); }
+#tCam { right: calc(var(--sr) + 158px); }
+#joyzone { position: absolute; left: 0; bottom: 0; width: 46%; height: 78%; pointer-events: auto; touch-action: none; }
+#joybase { position: absolute; left: calc(var(--sl) + 18px); bottom: calc(var(--sb) + 8px); width: 120px; height: 120px; border-radius: 50%;
+  border: 2px solid rgba(217, 222, 245, .3); background: rgba(13, 16, 32, .35); opacity: .55; pointer-events: none; }
+#joybase.active { opacity: 1; bottom: auto; }
+#joyknob { position: absolute; left: 32px; top: 32px; width: 56px; height: 56px; border-radius: 50%; background: rgba(217, 222, 245, .35); border: 2px solid rgba(217, 222, 245, .7); }
+#arrows { display: none; }
+body.arrows #joyzone { display: none; }
+body.arrows #arrows { display: block; }
+#tl, #tr { width: 84px; height: 84px; bottom: var(--sb); font-size: 1.5rem; }
+#tl { left: var(--sl); }
+#tr { left: calc(var(--sl) + 98px); }
+
+/* ----- phone layout: game fills the screen, HUD shrinks ----- */
+body.touch { padding: 0; gap: 0; }
+body.touch footer, body.touch #muteBtn, body.touch #speedo { display: none; }
+body.touch:not(.ingame) header { display: none; }
+body.touch.ingame header { position: fixed; z-index: 6; top: max(4px, env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); pointer-events: none; }
+body.touch.ingame header h1 { display: none; }
+body.touch .chip { padding: 2px 7px; font-size: .66rem; gap: 5px; }
+body.touch .chip .boost, body.touch .chip .jd { display: none; }
+body.touch #stage { border: 0; border-radius: 0; }
+body.touch #timer { top: 30px; font-size: 1.05rem; }
+body.touch #timer small { display: none; }
+body.touch #camlabel { top: 58px; }
+body.touch #feed { top: 8px; left: max(8px, env(safe-area-inset-left, 0px)); max-width: 30%; }
+body.touch .kf { font-size: .6rem; padding: 2px 6px; }
+body.touch .kf:nth-child(n+4) { display: none; }
+body.touch #mini { top: 8px; bottom: auto; right: max(8px, env(safe-area-inset-right, 0px)); width: 90px; height: 60px; }
+body.touch #power { bottom: auto; top: 54px; max-width: 40%; }
+body.touch .pslot { font-size: .62rem; padding: 3px 8px; }
+body.touch .pslot .tm, body.touch .pslot.empty { display: none; }
+body.touch #banner { font-size: 1rem; top: 40%; }
+body.touch #callout .big { font-size: 1.5rem; }
+body.touch #overlay { padding: 8px; }
+body.touch .card { padding: 14px 16px; gap: 10px; }
+body.touch .card .keys { display: none; }
+
+/* ----- portrait phones: ask to rotate ----- */
+#rotate { display: none; position: fixed; inset: 0; z-index: 30; background: var(--bg); color: var(--fg); flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  text-align: center; padding: 24px; font: 700 1rem var(--display); letter-spacing: .1em; text-transform: uppercase; }
+#rotate .phone { width: 44px; height: 76px; border: 3px solid var(--fg); border-radius: 9px; animation: tilt 2.2s ease-in-out infinite; }
+#rotate small { font: 500 .74rem var(--mono); letter-spacing: .02em; text-transform: none; color: var(--dim); max-width: 26em; }
+@keyframes tilt { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+@media (orientation: portrait) { body.touch #rotate { display: flex; } }
+@media (prefers-reduced-motion: reduce) { #rotate .phone { animation: none; transform: rotate(-90deg); } }
 </style>
 
 <header>
@@ -167,19 +241,24 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
   <div id="callout" hidden></div>
   <button id="muteBtn" aria-label="Sound on or off" title="Sound (M)">♪</button>
   <div id="power" hidden></div>
+  <div id="touch">
+    <div id="joyzone"><div id="joybase"><div id="joyknob"></div></div></div>
+    <div id="arrows"><button id="tl" class="tb" aria-label="Steer left">◀</button><button id="tr" class="tb" aria-label="Steer right">▶</button></div>
+    <button id="tJump" class="tb">Jump</button>
+    <button id="tBoost" class="tb">Boost</button>
+    <button id="tPower" class="tb"><span>Power</span></button>
+    <button id="tBrake" class="tb">Brake</button>
+    <button id="tShL" class="tb" aria-label="Shunt left">«<small>Shunt</small></button>
+    <button id="tShR" class="tb" aria-label="Shunt right">»<small>Shunt</small></button>
+    <button id="tCam" class="tb">Cam</button>
+    <button id="tPause" class="tb" aria-label="Pause">Pause</button>
+  </div>
   <div id="board" hidden></div>
   <div id="divider" hidden></div>
   <div id="overlay"><div class="card" id="card"></div></div>
 </div>
 
-<div id="pad">
-  <button data-s="-1" aria-label="Steer left">◀</button>
-  <div class="mid">
-    <div class="r2"><button id="shL">« Shunt</button><button id="brakeBtn">Brake</button><button id="powBtn">Power</button><button id="shR">Shunt »</button></div>
-    <div class="r2"><button id="camBtn">Cam</button><button id="jumpBtn">Jump</button><button id="boostBtn">Boost</button></div>
-  </div>
-  <button data-s="1" aria-label="Steer right">▶</button>
-</div>
+<div id="rotate" role="alert"><div class="phone"></div>Turn your phone sideways<small>Lightline plays in landscape. Rotate your phone to start riding.</small></div>
 
 <footer id="hints"></footer>
 
@@ -226,7 +305,7 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
   ];
   const TRAILS = { endless: { label: 'Endless', len: Infinity }, long: { label: 'Long', len: 110 }, short: { label: 'Short', len: 32 } };
 
-  const stage = document.getElementById('stage');
+  const stage = document.getElementById('stage'), touchEl = document.getElementById('touch');
   const overlay = document.getElementById('overlay'), card = document.getElementById('card');
   const scoresEl = document.getElementById('scores'), hints = document.getElementById('hints');
   const mini = document.getElementById('mini'), mctx = mini.getContext('2d'), mimg = mctx.createImageData(GW, GH);
@@ -380,6 +459,14 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
   const bloom = new THREE.UnrealBloomPass(new THREE.Vector2(256, 256), .42, .4, .55);
   composer.addPass(renderPass); composer.addPass(bloom);
 
+  // player options (this device only)
+  const opts = { steerStyle: 'joystick', quality: 'auto', touch: 'auto' };
+  try { Object.assign(opts, JSON.parse(localStorage.getItem('lightline-opts') || '{}')); } catch (e) { /* storage blocked */ }
+  const saveOpts = () => { try { localStorage.setItem('lightline-opts', JSON.stringify(opts)); } catch (e) { /* storage blocked */ } };
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  const touchOn = () => opts.touch === 'on' || (opts.touch === 'auto' && coarse);
+  const lowGfx = () => opts.quality === 'low' || (opts.quality === 'auto' && coarse);
+
   // night sky: gradient dome with a purple horizon glow, plus stars
   (() => {
     const sky = new THREE.Mesh(new THREE.SphereGeometry(320, 32, 16), new THREE.ShaderMaterial({
@@ -404,6 +491,15 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W + 300, H + 300),
     new THREE.MeshStandardMaterial({ color: 0x070914, roughness: .5, metalness: .4, transparent: true, opacity: .8 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = .004; scene.add(floor);
+  function applyOpts() {
+    document.body.classList.toggle('touch', touchOn());
+    document.body.classList.toggle('arrows', opts.steerStyle === 'arrows');
+    const low = lowGfx();
+    mirror.visible = !low;                                   // the mirror re-renders the scene: skip it on low
+    floor.material.transparent = !low; floor.material.opacity = low ? 1 : .8; floor.material.needsUpdate = true;
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, low ? 1.25 : 2));
+    if (typeof resize === 'function' && riders) resize();
+  }
 
   (() => {
     const minor = [], major = [];
@@ -791,6 +887,7 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
   const bursts = [];
   function explode(x, y, z, color, n = 160, power = 1) {
     if (net.role === 'host') net.ev.push(['x', +x.toFixed(2), +y.toFixed(2), +z.toFixed(2), color, n, power]);
+    if (lowGfx()) n = Math.ceil(n * .5);
     const pos = new Float32Array(n * 3), vel = [];
     for (let i = 0; i < n; i++) {
       pos.set([x, y, z], i * 3);
@@ -989,10 +1086,12 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
       if (r.shield > 0) r.shield = Math.max(0, r.shield - dt);
       // inputs
       if (r.human) {
-        const dx = (r.keyR ? 1 : 0) - (r.keyL ? 1 : 0), dz = (r.keyD ? 1 : 0) - (r.keyU ? 1 : 0);
-        // Overhead view: press the direction you want to go and the bike turns toward it
-        if (r.remote ? r.remoteTop : camMode() === 'top') r.steer = (dx || dz) ? Math.max(-1, Math.min(1, -angDiff(Math.atan2(-dz, dx), r.th) * 2.5)) : 0;
-        else r.steer = dx;
+        let dx = (r.keyR ? 1 : 0) - (r.keyL ? 1 : 0), dz = (r.keyD ? 1 : 0) - (r.keyU ? 1 : 0);
+        const top = r.remote ? r.remoteTop : camMode() === 'top';
+        if (top && !dx && !dz && (r.touchDirX || r.touchDirZ)) { dx = r.touchDirX; dz = r.touchDirZ; }
+        // Overhead view: point where you want to go and the bike turns toward it
+        if (top) r.steer = (dx || dz) ? Math.max(-1, Math.min(1, -angDiff(Math.atan2(-dz, dx), r.th) * 2.5)) : 0;
+        else r.steer = dx || r.touchSteer || 0;
       }
       else {
         r.aiTimer -= dt;
@@ -1045,7 +1144,7 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
         r.boost = r.boosting ? Math.max(0, r.boost - 48 * dt) : Math.min(100, r.boost + 7 * dt);
       }
       // brake: down/S in rider views (X anywhere); bites hard and lets you turn much tighter
-      r.braking = !r.air && (r.human ? (r.brakeKey || (!(r.remote ? r.remoteTop : camMode() === 'top') && r.keyD)) : r.aiBrake);
+      r.braking = !r.air && (r.human ? (r.brakeKey || (!(r.remote ? r.remoteTop : camMode() === 'top') && (r.keyD || r.touchBrake))) : r.aiBrake);
       if (r.braking) r.boosting = false;
       const target = r.braking ? BRAKE_SPEED : r.turbo > 0 ? TURBO_SPEED : r.boosting ? BOOST_SPEED : SPEED;
       r.speed += Math.sign(target - r.speed) * Math.min(Math.abs(target - r.speed), (target > r.speed ? ACCEL * 1.6 : r.braking ? BRAKE_DECEL : ACCEL) * dt);
@@ -1386,7 +1485,7 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
     const hideOwn = r && r.alive && camMode() === 'cockpit' && (state === 'play' || state === 'countdown');
     if (hideOwn) r.bike.visible = false;
     renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h);
-    if (glow) { renderPass.camera = views[i].cam; composer.render(dt); }
+    if (glow && !lowGfx()) { renderPass.camera = views[i].cam; composer.render(dt); }
     else renderer.render(scene, views[i].cam);
     if (hideOwn) r.bike.visible = true;
   }
@@ -1496,103 +1595,127 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
       : '<div>Hold <kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd> to steer</div><div><kbd>↑</kbd> <kbd>W</kbd> or <kbd>J</kbd> jump: tap for a hop, hold to fly higher over walls</div><div><kbd>↓</kbd> <kbd>S</kbd> or <kbd>X</kbd> brake: slows you hard and turns much tighter</div><div><kbd>Q</kbd> / <kbd>E</kbd> shunt left / right: a sideways dash that knocks riders off their line. If they crash within 2.5 s, the kill is yours</div><div>Ride through a <b>?</b> box to grab a random power-up and fire it with <kbd>F</kbd>: Ghost (ride through light walls), Mega trail (a wall too tall to jump), Shield (survive one crash), Slow-mo (rivals at half speed), Wipe (erase rivals&rsquo; walls)</div><div>Hold <kbd>Space</kbd> to boost. Booster pads give a turbo burst; white ramps launch you</div><div><kbd>V</kbd> or <kbd>C</kbd> cycles cameras, <kbd>1</kbd>–<kbd>6</kbd> picks one. In Overhead, press the direction you want to go</div><div>Hold <kbd>Tab</kbd> for the scoreboard · Pause <kbd>P</kbd> · phones: on-screen buttons</div>';
   }
 
+  let menuTab = 'play';
+  const RULE_LABEL = { dm: 'Kill points', classic: 'Last rider standing' };
   function showMenu() {
     const wasState = state;
     state = 'menu'; overlay.hidden = false; mini.hidden = true; speedo.hidden = true; hideHud();
     if (net.role === 'host' && wasState !== 'menu') netSendAll({ t: 'lobby' });
-    card.className = 'card';
+    card.className = 'card menu';
     const dm = settings.rules === 'dm', online = settings.mode === 'online', guest = net.role === 'guest';
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-    const statusLine = net.status && !['open', 'joined'].includes(net.status) ? `<p class="netmsg">${esc(net.status)}</p>` : '';
+    const statusLine = net.status && !['open', 'joined', 'opening', 'connecting'].includes(net.status) ? `<p class="netmsg">${esc(net.status)}</p>` : '';
+    const pick = (id, on, label) => `<button id="${id}" class="${on ? 'on' : ''}" aria-pressed="${on}">${label}</button>`;
+    const tab = (id, label) => `<button role="tab" id="tab-${id}" aria-selected="${menuTab === id}" class="${menuTab === id ? 'on' : ''}">${label}</button>`;
+
+    // ----- Play tab
     let onlinePanel = '';
     if (online) {
       if (!net.role) onlinePanel = `
       <div class="label">Your name</div>
       <div class="row"><input id="nm" maxlength="12" placeholder="Player" value="${esc(playerName)}" aria-label="Your name"></div>
       <div class="row"><button class="go" id="host">Host a game</button></div>
-      <div class="label">Or join a friend</div>
-      <div class="row"><input id="jc" maxlength="4" placeholder="CODE" value="${esc(joinCode)}" aria-label="Room code" style="width:7.5em;text-transform:uppercase;letter-spacing:.2em;text-align:center"><button id="join">Join</button></div>
+      <div class="label">Or join a friend's game</div>
+      <div class="row"><input id="jc" maxlength="4" placeholder="CODE" value="${esc(joinCode)}" aria-label="Room code" class="codein"><button id="join">Join</button></div>
       ${statusLine}`;
       else if (net.role === 'host') onlinePanel = `
       <div class="label">Room code</div>
       <div class="roomcode">${net.status === 'open' ? net.code : '····'}</div>
-      ${net.status === 'open' ? `<p>Tell your friends to open this game, choose <b>Online with friends</b> and join with this code. Or send them the invite link.</p>
+      ${net.status === 'open' ? `<p>Friends open this game, choose <b>Online</b> and join with this code, or tap your invite link.</p>
       <div class="row"><input id="inv" readonly value="${esc(inviteLink())}" aria-label="Invite link" style="flex:1;min-width:0"><button id="copy">Copy link</button></div>` : '<p>Opening a room…</p>'}
       ${statusLine}
-      <div class="label">Players (${net.conns.length + 1}/4, bots fill the rest)</div>
+      <div class="label">Players ${net.conns.length + 1} of 4 · bots fill empty places</div>
       <div class="players"><span>${esc(playerName || 'Host')} (you, host)</span>${net.conns.map(c => `<span>${esc(c.name)}</span>`).join('')}</div>
       <div class="row"><button id="close">Close room</button></div>`;
       else onlinePanel = `
       <div class="label">Room ${esc(net.code)}</div>
-      ${net.status === 'joined' ? `<p>You joined as <b>${esc(playerName || 'Player')}</b>. Waiting for the host to start the match. The host picks the map and rules.</p>` : `<p>Connecting to room ${esc(net.code)}…</p>`}
+      ${net.status === 'joined' ? `<p>You joined as <b>${esc(playerName || 'Player')}</b>. Waiting for the host to start. The host picks the map and rules.</p>` : `<p>Connecting to room ${esc(net.code)}…</p>`}
       ${statusLine}
       <div class="row"><button id="leave">Leave room</button></div>`;
     }
-    const setup = guest ? '' : `
-      <div class="label">Rules</div>
-      <div class="row">
-        <button id="r-dm" class="${dm ? 'on' : ''}">Kill points</button>
-        <button id="r-classic" class="${!dm ? 'on' : ''}">Last rider standing</button>
-      </div>
-      ${dm ? `<div class="label">Points to win</div>
-      <div class="row">${[5, 10, 20].map(n => `<button id="k-${n}" class="${settings.target === n ? 'on' : ''}">${n}</button>`).join('')}</div>` : ''}
-      <div class="label">Bot skill</div>
-      <div class="row">${['easy', 'normal', 'hard'].map(l => `<button id="l-${l}" class="${settings.level === l ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="label">Map</div>
-      <div class="row">${Object.entries(MAPS).map(([k, v]) => `<button id="map-${k}" class="${settings.map === k ? 'on' : ''}">${v.label}</button>`).join('')}</div>
-      <div class="label">Handling</div>
-      <div class="row">${Object.entries(STEER).map(([k, v]) => `<button id="st-${k}" class="${settings.steer === k ? 'on' : ''}">${v.label}</button>`).join('')}</div>
-      <div class="label">Trail length</div>
-      <div class="row">${Object.entries(TRAILS).map(([k, v]) => `<button id="t-${k}" class="${settings.trail === k ? 'on' : ''}">${v.label}</button>`).join('')}</div>
-      <p>${settings.trail === 'endless' ? 'Walls stay all round, so the arena keeps shrinking.' : `Each wall keeps only its newest ${TRAILS[settings.trail].len} m; older wall fades away and frees the space.`}</p>`;
+    const modes = [
+      ['solo', 'Solo', 'You against 3 bots'],
+      ...(touchOn() ? [] : [['duo', 'Split screen', '2 players, one keyboard']]),
+      ['online', 'Online', 'Play friends anywhere'],
+      ['watch', 'Watch', 'Bots race, you spectate'],
+    ];
     const canStart = !online || (net.role === 'host' && net.status === 'open');
+    const summary = guest ? '' : `<p class="summary">${RULE_LABEL[settings.rules]}${dm ? ` · first to ${settings.target}` : ''} · ${MAPS[settings.map].label} · ${settings.level} bots · ${STEER[settings.steer].label} handling <button id="toMatch" class="linkish">Change</button></p>`;
+    const playTab = `
+      <div class="modes">${modes.map(([id, t, d]) => `<button id="m-${id}" class="${settings.mode === id ? 'on' : ''}" aria-pressed="${settings.mode === id}">${t}<small>${d}</small></button>`).join('')}</div>
+      ${onlinePanel}
+      ${summary}
+      ${canStart ? '<button class="go" id="start">Start match</button>' : ''}`;
+
+    // ----- Match tab
+    const matchTab = guest ? '<p>The host chooses the match settings.</p>' : `
+      <div class="label">Rules</div>
+      <div class="row">${pick('r-dm', dm, 'Kill points')}${pick('r-classic', !dm, 'Last rider standing')}</div>
+      <p class="hint">${dm ? `+1 for each rider who crashes into your wall, −1 when you crash into anything else. Respawn after ${RESPAWN_T} s. ${MATCH_LEN / 60}-minute match.` : `No respawns. Last rider moving wins the round; first to ${WIN_SCORE} rounds wins.`}</p>
+      ${dm ? `<div class="label">Points to win</div><div class="row">${[5, 10, 20].map(n => pick('k-' + n, settings.target === n, n)).join('')}</div>` : ''}
+      <div class="label">Map</div>
+      <div class="row">${Object.entries(MAPS).map(([k, v]) => pick('map-' + k, settings.map === k, v.label)).join('')}</div>
+      <div class="label">Bot difficulty</div>
+      <div class="row">${['easy', 'normal', 'hard'].map(l => pick('l-' + l, settings.level === l, l)).join('')}</div>
+      <div class="label">Handling</div>
+      <div class="row">${Object.entries(STEER).map(([k, v]) => pick('st-' + k, settings.steer === k, v.label)).join('')}</div>
+      <div class="label">Light wall length</div>
+      <div class="row">${Object.entries(TRAILS).map(([k, v]) => pick('t-' + k, settings.trail === k, v.label)).join('')}</div>
+      <p class="hint">${settings.trail === 'endless' ? 'Walls stay all match, so the arena keeps filling up.' : `Each wall keeps only its newest ${TRAILS[settings.trail].len} m; the oldest part fades away.`}</p>`;
+
+    // ----- Options tab
+    const optionsTab = `
+      <div class="label">Touch controls</div>
+      <div class="row">${pick('tc-auto', opts.touch === 'auto', 'Auto')}${pick('tc-on', opts.touch === 'on', 'On')}${pick('tc-off', opts.touch === 'off', 'Off')}</div>
+      <div class="label">Steering on touch</div>
+      <div class="row">${pick('ss-joystick', opts.steerStyle === 'joystick', 'Joystick')}${pick('ss-arrows', opts.steerStyle === 'arrows', 'Arrow buttons')}</div>
+      <p class="hint">Joystick: put your left thumb down anywhere on the left side, push sideways to steer, pull down to brake.</p>
+      <div class="label">Graphics</div>
+      <div class="row">${pick('q-auto', opts.quality === 'auto', 'Auto')}${pick('q-high', opts.quality === 'high', 'High')}${pick('q-low', opts.quality === 'low', 'Low')}</div>
+      <p class="hint">High adds glow and a mirror floor. Auto uses Low on phones so the game runs smoothly.</p>
+      <div class="label">Audio</div>
+      <div class="row">${pick('snd', Sound.prefs.sound, `Sound ${Sound.prefs.sound ? 'on' : 'off'}`)}${pick('mus', Sound.prefs.music, `Music ${Sound.prefs.music ? 'on' : 'off'}`)}</div>
+      <div class="label">Keyboard</div>
+      <div class="keys">${keyHelp()}</div>`;
+
     card.innerHTML = `
       <h2>Lightline</h2>
-      <p>Ride a light cycle that leaves a solid wall behind it. ${dm
-        ? `Cut rivals off so they crash into your wall: +1 for each. Crashing into anything else costs you 1. Everyone respawns after ${RESPAWN_T} s. First to ${settings.target} points, or the leader after ${MATCH_LEN / 60} minutes, wins.`
-        : `Last rider moving wins the round. First to ${WIN_SCORE} rounds wins.`}</p>
-      <div class="label">Mode</div>
-      <div class="row">
-        <button id="m-solo" class="${settings.mode === 'solo' ? 'on' : ''}">Solo vs 3 bots</button>
-        <button id="m-duo" class="${settings.mode === 'duo' ? 'on' : ''}">2 players split screen</button>
-        <button id="m-online" class="${online ? 'on' : ''}">Online with friends</button>
-        <button id="m-watch" class="${settings.mode === 'watch' ? 'on' : ''}">Watch bots</button>
-      </div>
-      ${onlinePanel}
-      ${setup}
-      <div class="label">Audio</div>
-      <div class="row"><button id="snd" class="${Sound.prefs.sound ? 'on' : ''}">Sound ${Sound.prefs.sound ? 'on' : 'off'}</button><button id="mus" class="${Sound.prefs.music ? 'on' : ''}">Music ${Sound.prefs.music ? 'on' : 'off'}</button></div>
-      <div class="keys">${keyHelp()}</div>
-      ${canStart ? '<button class="go" id="start">Start match</button>' : ''}`;
+      <div class="tabs" role="tablist">${tab('play', 'Play')}${tab('match', 'Match')}${tab('options', 'Options')}</div>
+      <div class="tabbody" role="tabpanel">${menuTab === 'play' ? playTab : menuTab === 'match' ? matchTab : optionsTab}</div>`;
+
     const q = sel => card.querySelector(sel) || {};
     const leaveOnline = () => { if (net.role) netReset(); };
-    q('#r-dm').onclick = () => { settings.rules = 'dm'; showMenu(); };
-    q('#r-classic').onclick = () => { settings.rules = 'classic'; showMenu(); };
-    if (dm) [5, 10, 20].forEach(n => q('#k-' + n).onclick = () => { settings.target = n; showMenu(); });
-    q('#m-solo').onclick = () => { leaveOnline(); settings.mode = 'solo'; showMenu(); };
-    q('#m-duo').onclick = () => { leaveOnline(); settings.mode = 'duo'; showMenu(); };
-    q('#m-watch').onclick = () => { leaveOnline(); settings.mode = 'watch'; showMenu(); };
-    q('#m-online').onclick = () => { settings.mode = 'online'; showMenu(); };
-    q('#snd').onclick = () => { Sound.init(); Sound.setSound(!Sound.prefs.sound); syncMute(); showMenu(); };
-    q('#mus').onclick = () => { Sound.init(); Sound.setMusic(!Sound.prefs.music); showMenu(); };
-    ['easy', 'normal', 'hard'].forEach(l => q('#l-' + l).onclick = () => { settings.level = l; showMenu(); });
-    Object.keys(TRAILS).forEach(k => q('#t-' + k).onclick = () => { settings.trail = k; showMenu(); });
-    Object.keys(MAPS).forEach(k => q('#map-' + k).onclick = () => { settings.map = k; buildMap(); resetRound(); showMenu(); });
-    Object.keys(STEER).forEach(k => q('#st-' + k).onclick = () => { settings.steer = k; showMenu(); });
-    // online lobby controls
+    for (const t of ['play', 'match', 'options']) q('#tab-' + t).onclick = () => { menuTab = t; showMenu(); };
+    q('#toMatch').onclick = () => { menuTab = 'match'; showMenu(); };
+    // play
+    for (const [id] of modes) q('#m-' + id).onclick = () => { if (id !== 'online') leaveOnline(); settings.mode = id; showMenu(); };
     const nm = card.querySelector('#nm'), jc = card.querySelector('#jc');
     if (nm) nm.oninput = () => { playerName = cleanName(nm.value); try { localStorage.setItem('lightline-name', playerName); } catch (e) { /* storage blocked */ } };
     if (jc) { jc.oninput = () => { joinCode = jc.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); }; jc.onkeydown = e => { if (e.key === 'Enter') { e.stopPropagation(); joinGame(joinCode); } }; }
     q('#host').onclick = () => hostGame();
-    q('#join').onclick = () => joinGame(joinCode);
+    q('#join').onclick = () => { goLandscape(); joinGame(joinCode); };
     q('#close').onclick = () => { netReset(); showMenu(); };
     q('#leave').onclick = () => { netReset(); showMenu(); };
     q('#copy').onclick = () => {
       const inv = card.querySelector('#inv');
       navigator.clipboard.writeText(inv.value).then(() => { q('#copy').textContent = 'Copied'; }).catch(() => { inv.select(); });
     };
-    q('#start').onclick = startMatch;
-    (card.querySelector('#start') || card.querySelector('#host') || card.querySelector('#leave') || {}).focus?.();
+    q('#start').onclick = () => { goLandscape(); startMatch(); };
+    // match
+    q('#r-dm').onclick = () => { settings.rules = 'dm'; showMenu(); };
+    q('#r-classic').onclick = () => { settings.rules = 'classic'; showMenu(); };
+    if (dm) [5, 10, 20].forEach(n => q('#k-' + n).onclick = () => { settings.target = n; showMenu(); });
+    ['easy', 'normal', 'hard'].forEach(l => q('#l-' + l).onclick = () => { settings.level = l; showMenu(); });
+    Object.keys(TRAILS).forEach(k => q('#t-' + k).onclick = () => { settings.trail = k; showMenu(); });
+    Object.keys(MAPS).forEach(k => q('#map-' + k).onclick = () => { settings.map = k; buildMap(); resetRound(); showMenu(); });
+    Object.keys(STEER).forEach(k => q('#st-' + k).onclick = () => { settings.steer = k; showMenu(); });
+    // options
+    for (const v of ['auto', 'on', 'off']) q('#tc-' + v).onclick = () => { opts.touch = v; saveOpts(); applyOpts(); showMenu(); };
+    for (const v of ['joystick', 'arrows']) q('#ss-' + v).onclick = () => { opts.steerStyle = v; saveOpts(); applyOpts(); showMenu(); };
+    for (const v of ['auto', 'high', 'low']) q('#q-' + v).onclick = () => { opts.quality = v; saveOpts(); applyOpts(); showMenu(); };
+    q('#snd').onclick = () => { Sound.init(); Sound.setSound(!Sound.prefs.sound); syncMute(); showMenu(); };
+    q('#mus').onclick = () => { Sound.init(); Sound.setMusic(!Sound.prefs.music); showMenu(); };
+    (card.querySelector('#start') || card.querySelector('#host') || card.querySelector('#leave') || card.querySelector('#tab-' + menuTab) || {}).focus?.();
     hints.innerHTML = keyHelp(true);
   }
 
@@ -1717,38 +1840,77 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
   });
   addEventListener('blur', () => riders.forEach(r => { r.keyL = r.keyR = r.keyU = r.keyD = r.boostKey = r.brakeKey = false; }));
 
-  // touch: hold either half of the screen to steer
-  const touches = new Map();
-  const setTouchSteer = () => {
+  // ---------- touch controls ----------
+  // left thumb: a floating joystick (push sideways to steer, pull down to brake) or two arrow buttons;
+  // right thumb: Jump, Boost, Power, Brake and Shunt buttons
+  const joyzone = document.getElementById('joyzone'), joybase = document.getElementById('joybase'), joyknob = document.getElementById('joyknob');
+  const JOY_R = 52;
+  let joyId = null, joyCx = 0, joyCy = 0;
+  function joySet(dx, dy) {
+    const m = Math.hypot(dx, dy), k = m > JOY_R ? JOY_R / m : 1;
+    dx *= k; dy *= k;
+    joyknob.style.transform = `translate(${dx}px, ${dy}px)`;
     const r = me(); if (!r) return;
-    let L = false, R = false;
-    for (const side of touches.values()) side < 0 ? L = true : R = true;
-    r.keyL = L; r.keyR = R;
-  };
-  renderer.domElement.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'mouse') return;
-    const rect = renderer.domElement.getBoundingClientRect();
-    touches.set(e.pointerId, e.clientX < rect.left + rect.width / 2 ? -1 : 1); setTouchSteer();
+    const jx = dx / JOY_R, jy = dy / JOY_R, dead = .12;
+    r.touchSteer = Math.abs(jx) < dead ? 0 : Math.sign(jx) * Math.pow((Math.abs(jx) - dead) / (1 - dead), 1.15);
+    const strong = Math.hypot(jx, jy) > .35;
+    r.touchDirX = strong ? jx : 0; r.touchDirZ = strong ? jy : 0;
+    r.touchBrake = jy > .65 && Math.abs(jx) < .6;
+  }
+  function joyReset() { joyId = null; joybase.classList.remove('active'); joybase.style.left = joybase.style.top = ''; joySet(0, 0); }
+  joyzone.addEventListener('pointerdown', e => {
+    if (joyId !== null) return;
+    e.preventDefault(); Sound.init();
+    joyId = e.pointerId; joyzone.setPointerCapture(e.pointerId);
+    const z = touchEl.getBoundingClientRect();
+    joyCx = e.clientX; joyCy = e.clientY;
+    joybase.classList.add('active');
+    joybase.style.left = (e.clientX - z.left - 60) + 'px'; joybase.style.top = (e.clientY - z.top - 60) + 'px';
+    joySet(0, 0);
   });
-  for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, e => { if (touches.delete(e.pointerId)) setTouchSteer(); });
-  document.querySelectorAll('#pad [data-s]').forEach(b => {
-    const key = b.dataset.s === '-1' ? 'keyL' : 'keyR';
-    b.addEventListener('pointerdown', e => { e.preventDefault(); if (me()) me()[key] = true; });
-    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => { if (me()) me()[key] = false; });
-  });
-  document.getElementById('camBtn').addEventListener('click', () => setCam(camIdx + 1));
-  document.getElementById('shL').addEventListener('pointerdown', e => { e.preventDefault(); shunt(me(), -1); });
-  document.getElementById('shR').addEventListener('pointerdown', e => { e.preventDefault(); shunt(me(), 1); });
-  document.getElementById('powBtn').addEventListener('pointerdown', e => { e.preventDefault(); usePowerKey(me()); });
-  const brb = document.getElementById('brakeBtn');
-  brb.addEventListener('pointerdown', e => { e.preventDefault(); if (me()) me().brakeKey = true; });
-  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) brb.addEventListener(ev, () => { if (me()) me().brakeKey = false; });
-  const jb = document.getElementById('jumpBtn');
-  jb.addEventListener('pointerdown', e => { e.preventDefault(); jump(me()); });
-  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) jb.addEventListener(ev, () => jumpUp(me()));
-  const bb = document.getElementById('boostBtn');
-  bb.addEventListener('pointerdown', e => { e.preventDefault(); if (me()) me().boostKey = true; });
-  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) bb.addEventListener(ev, () => { if (me()) me().boostKey = false; });
+  joyzone.addEventListener('pointermove', e => { if (e.pointerId === joyId) joySet(e.clientX - joyCx, e.clientY - joyCy); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) joyzone.addEventListener(ev, e => { if (e.pointerId === joyId) joyReset(); });
+
+  function holdBtn(id, down, up) {
+    const b = document.getElementById(id);
+    b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) { /* fine */ } b.classList.add('on'); Sound.init(); down(); });
+    const release = () => { if (!b.classList.contains('on')) return; b.classList.remove('on'); if (up) up(); };
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, release);
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  const setMine = (k, v) => { const r = me(); if (r) r[k] = v; };
+  holdBtn('tl', () => setMine('keyL', true), () => setMine('keyL', false));
+  holdBtn('tr', () => setMine('keyR', true), () => setMine('keyR', false));
+  holdBtn('tJump', () => jump(me()), () => jumpUp(me()));
+  holdBtn('tBoost', () => setMine('boostKey', true), () => setMine('boostKey', false));
+  holdBtn('tBrake', () => setMine('brakeKey', true), () => setMine('brakeKey', false));
+  holdBtn('tPower', () => usePowerKey(me()));
+  holdBtn('tShL', () => shunt(me(), -1));
+  holdBtn('tShR', () => shunt(me(), 1));
+  holdBtn('tCam', () => setCam(camIdx + 1));
+  holdBtn('tPause', () => togglePause());
+  // touch button states: what you hold, what is recharging
+  const tPower = document.getElementById('tPower'), tJump = document.getElementById('tJump'), tShL = document.getElementById('tShL'), tShR = document.getElementById('tShR');
+  function updateTouch() {
+    const r = me(); if (!r || !touchOn()) return;
+    const label = r.power ? POWERS[r.power].label : 'Power';
+    if (tPower.firstChild.textContent !== label) tPower.firstChild.textContent = label;
+    tPower.classList.toggle('ready', !!r.power);
+    tJump.classList.toggle('cd', gt < r.jumpReadyAt);
+    const shCd = gt < r.shuntReadyAt; tShL.classList.toggle('cd', shCd); tShR.classList.toggle('cd', shCd);
+  }
+
+  // turning a phone upright mid-match pauses the game (the rotate prompt covers the screen)
+  matchMedia('(orientation: portrait)').addEventListener('change', e => { if (e.matches && touchOn() && state === 'play' && net.role !== 'guest') togglePause(); });
+
+  // phones: try full screen and landscape when a match starts (needs a tap; browsers may refuse)
+  function goLandscape() {
+    if (!touchOn()) return;
+    try {
+      const el = document.documentElement;
+      if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => { /* not allowed here */ });
+    } catch (e) { /* not supported */ }
+  }
 
   const muteBtn = document.getElementById('muteBtn');
   function syncMute() { muteBtn.classList.toggle('off', !Sound.prefs.sound); muteBtn.setAttribute('aria-pressed', String(!Sound.prefs.sound)); }
@@ -1772,6 +1934,13 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
   function play(name, x, z, forId) {
     if (net.role === 'host') net.ev.push(['s', name, x ?? null, z ?? null, forId ?? null]);
     if (forId == null || forId === meIdx) Sound.sfx(name, x ?? undefined, z ?? undefined);
+    // a buzz on phones for your own crash, kills, pickups and bumps
+    const BUZZ = { death: 90, kill: 35, streak: 60, box: 20, shunt: 15, land: 12 };
+    if (BUZZ[name] && touchOn() && navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) {
+      const m = me();
+      const mine = forId != null ? forId === meIdx : (x != null && m && m.alive && Math.hypot(x - m.x, z - m.z) < 2.5);
+      if (mine) try { navigator.vibrate(BUZZ[name]); } catch (e) { /* not allowed */ }
+    }
   }
   function callFor(id, calls, color, bonus) {
     if (net.role === 'host') net.ev.push(['c', id, calls, color, bonus]);
@@ -1845,6 +2014,8 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
     if (d.t !== 'in') return;
     const r = riders[conn.slot];
     if (!r || !r.remote) return;
+    const cl = v => Math.max(-1, Math.min(1, +v || 0));
+    r.touchSteer = cl(d.ts); r.touchDirX = cl(d.tx); r.touchDirZ = cl(d.tz); r.touchBrake = !!d.tb;
     r.keyL = !!d.l; r.keyR = !!d.r; r.keyU = !!d.u; r.keyD = !!d.d; r.boostKey = !!d.b; r.brakeKey = !!d.k; r.jumpHeld = !!d.jh; r.remoteTop = !!d.top;
     if (d.j) r.jumpReq = true;
     if (d.s === 1 || d.s === -1) r.shuntReq = d.s;
@@ -1943,7 +2114,7 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
   function runEvent(e) {
     if (e[0] === 'x') explode(e[1], e[2], e[3], e[4], e[5], e[6]);
     else if (e[0] === 'f') addFeed(e[1], e[2]);
-    else if (e[0] === 's') { if (e[4] == null || e[4] === meIdx) Sound.sfx(e[1], e[2] ?? undefined, e[3] ?? undefined); }
+    else if (e[0] === 's') play(e[1], e[2] ?? undefined, e[3] ?? undefined, e[4] ?? undefined);
     else if (e[0] === 'c') { if (e[1] === meIdx) showCallout(e[2], e[3], e[4]); }
   }
   function applyRider(r, a) {
@@ -2012,7 +2183,7 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
     if (state === 'menu' || state === 'over') { if (++net.pingN % 15 === 0) net.conn.send({ t: 'ping' }); return; }
     const r = riders[meIdx];
     if (!r || state === 'menu') return;
-    const msg = { t: 'in', l: r.keyL ? 1 : 0, r: r.keyR ? 1 : 0, u: r.keyU ? 1 : 0, d: r.keyD ? 1 : 0, b: r.boostKey ? 1 : 0, k: r.brakeKey ? 1 : 0, jh: r.jumpHeld ? 1 : 0, top: camMode() === 'top' ? 1 : 0 };
+    const msg = { t: 'in', ts: Math.round((r.touchSteer || 0) * 100) / 100, tx: Math.round((r.touchDirX || 0) * 100) / 100, tz: Math.round((r.touchDirZ || 0) * 100) / 100, tb: r.touchBrake ? 1 : 0, l: r.keyL ? 1 : 0, r: r.keyR ? 1 : 0, u: r.keyU ? 1 : 0, d: r.keyD ? 1 : 0, b: r.boostKey ? 1 : 0, k: r.brakeKey ? 1 : 0, jh: r.jumpHeld ? 1 : 0, top: camMode() === 'top' ? 1 : 0 };
     if (r.jumpReq) { msg.j = 1; r.jumpReq = false; }
     if (r.shuntReq) { msg.s = r.shuntReq; r.shuntReq = 0; }
     if (r.useReq) { msg.p = 1; r.useReq = false; }
@@ -2041,6 +2212,8 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
     }
     if (state !== 'paused') { updateRiders(dt); updateBursts(dt); }
     updatePads(clock); updateBoxes(clock); Sound.update();
+    document.body.classList.toggle('ingame', state === 'play' || state === 'countdown' || state === 'paused' || state === 'between');
+    if (state === 'play') updateTouch();
     if (!mini.hidden) drawMini();
     renderViews(dt);
     requestAnimationFrame(frame);
@@ -2049,7 +2222,7 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
   // an invite link (…#K7QX) opens straight into the join screen with the code filled in
   const hashCode = /^#([A-Za-z0-9]{4})$/.exec(location.hash);
   if (hashCode) { settings.mode = 'online'; joinCode = hashCode[1].toUpperCase(); }
-  buildMap(); makeRiders(); resetRound(); resize(); renderScores(); showMenu();
+  buildMap(); makeRiders(); resetRound(); applyOpts(); resize(); renderScores(); showMenu();
   requestAnimationFrame(frame);
 })();
 </script>
