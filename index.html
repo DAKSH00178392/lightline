@@ -4,7 +4,11 @@
 <meta name="theme-color" content="#05060c">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="description" content="Lightline: a 3D neon light-cycle arena. Ride, cut rivals off, and play online with friends using a room code.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <meta charset="utf-8">
 <title>Lightline Arena</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -1595,6 +1599,11 @@ body.touch .card .keys { display: none; }
       : '<div>Hold <kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd> to steer</div><div><kbd>↑</kbd> <kbd>W</kbd> or <kbd>J</kbd> jump: tap for a hop, hold to fly higher over walls</div><div><kbd>↓</kbd> <kbd>S</kbd> or <kbd>X</kbd> brake: slows you hard and turns much tighter</div><div><kbd>Q</kbd> / <kbd>E</kbd> shunt left / right: a sideways dash that knocks riders off their line. If they crash within 2.5 s, the kill is yours</div><div>Ride through a <b>?</b> box to grab a random power-up and fire it with <kbd>F</kbd>: Ghost (ride through light walls), Mega trail (a wall too tall to jump), Shield (survive one crash), Slow-mo (rivals at half speed), Wipe (erase rivals&rsquo; walls)</div><div>Hold <kbd>Space</kbd> to boost. Booster pads give a turbo burst; white ramps launch you</div><div><kbd>V</kbd> or <kbd>C</kbd> cycles cameras, <kbd>1</kbd>–<kbd>6</kbd> picks one. In Overhead, press the direction you want to go</div><div>Hold <kbd>Tab</kbd> for the scoreboard · Pause <kbd>P</kbd> · phones: on-screen buttons</div>';
   }
 
+  // installable website: Chrome tells us when the game can be installed as an app
+  let installPrompt = null;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (state === 'menu') showMenu(); });
+  addEventListener('appinstalled', () => { installPrompt = null; if (state === 'menu') showMenu(); });
+
   let menuTab = 'play';
   const RULE_LABEL = { dm: 'Kill points', classic: 'Last rider standing' };
   function showMenu() {
@@ -1645,7 +1654,8 @@ body.touch .card .keys { display: none; }
       <div class="modes">${modes.map(([id, t, d]) => `<button id="m-${id}" class="${settings.mode === id ? 'on' : ''}" aria-pressed="${settings.mode === id}">${t}<small>${d}</small></button>`).join('')}</div>
       ${onlinePanel}
       ${summary}
-      ${canStart ? '<button class="go" id="start">Start match</button>' : ''}`;
+      ${canStart ? '<button class="go" id="start">Start match</button>' : ''}
+      ${installPrompt ? '<button id="install">Install app</button><p class="hint">Adds Lightline to your home screen. It opens full screen in landscape.</p>' : ''}`;
 
     // ----- Match tab
     const matchTab = guest ? '<p>The host chooses the match settings.</p>' : `
@@ -1701,6 +1711,12 @@ body.touch .card .keys { display: none; }
       navigator.clipboard.writeText(inv.value).then(() => { q('#copy').textContent = 'Copied'; }).catch(() => { inv.select(); });
     };
     q('#start').onclick = () => { goLandscape(); startMatch(); };
+    q('#install').onclick = async () => {
+      const ip = installPrompt; if (!ip) return;
+      installPrompt = null; ip.prompt();
+      try { await ip.userChoice; } catch (e) { /* dismissed */ }
+      showMenu();
+    };
     // match
     q('#r-dm').onclick = () => { settings.rules = 'dm'; showMenu(); };
     q('#r-classic').onclick = () => { settings.rules = 'classic'; showMenu(); };
@@ -2227,4 +2243,11 @@ body.touch .card .keys { display: none; }
 })();
 </script>
 
+<script>
+// register the service worker (makes the game installable and able to start offline)
+if ('serviceWorker' in navigator) {
+  const reg = () => navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (document.readyState === 'complete') reg(); else addEventListener('load', reg);
+}
+</script>
 </html>
