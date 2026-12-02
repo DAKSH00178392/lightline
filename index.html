@@ -101,6 +101,16 @@ h1 span { color: var(--p1); }
 .card input { font: 500 .9rem var(--mono); color: var(--fg); background: rgba(5, 6, 12, .6); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; min-width: 0; }
 .card input:focus-visible { outline: 2px solid var(--p4); outline-offset: 1px; }
 .card .netmsg { color: #ff8f9c; }
+.qr { display: flex; justify-content: center; }
+.qr img { width: 176px; height: 176px; image-rendering: pixelated; background: #fff; padding: 6px; border-radius: 6px; }
+#padStatus { display: none; position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); text-align: center; pointer-events: none;
+  font: 700 1rem var(--display); letter-spacing: .08em; text-transform: uppercase; max-width: 46%; }
+#padStatus small { display: block; margin-top: 6px; font: 500 .72rem var(--mono); letter-spacing: 0; text-transform: none; color: var(--dim); }
+body.padmode #padStatus { display: block; }
+body.padmode header, body.padmode footer, body.padmode #mini, body.padmode #feed, body.padmode #timer, body.padmode #power, body.padmode #speedfx,
+body.padmode #banner, body.padmode #camlabel, body.padmode #muteBtn, body.padmode canvas.gl { display: none !important; }
+body.padmode #stage { background: radial-gradient(ellipse at 50% 30%, #1a1238, #05060c 70%); border: 0; border-radius: 0; }
+body.padmode #touch { display: block !important; }
 #muteBtn { position: absolute; right: 10px; top: 10px; width: 36px; height: 36px; padding: 0; font-size: 1rem; background: var(--panel); }
 #muteBtn.off { color: var(--dim); text-decoration: line-through; }
 #speedfx { position: absolute; inset: 0; pointer-events: none; opacity: 0;
@@ -173,6 +183,8 @@ button.linkish { border: 0; padding: 0 4px; font-size: .74rem; color: var(--p4);
 #touch { position: absolute; inset: 0; pointer-events: none; display: none;
   --sl: max(14px, env(safe-area-inset-left, 0px)); --sr: max(14px, env(safe-area-inset-right, 0px)); --sb: max(12px, env(safe-area-inset-bottom, 0px)); }
 body.touch.ingame #touch { display: block; }
+body.gamepad #touch { display: none !important; }
+body.gamepad #overlay button:focus, body.gamepad #overlay input:focus { outline: 2px solid var(--p4); outline-offset: 2px; }
 #touch .tb { pointer-events: auto; position: absolute; border-radius: 50%; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
   background: rgba(13, 16, 32, .5); border: 2px solid rgba(217, 222, 245, .32); color: var(--fg); font: 700 .74rem var(--display); letter-spacing: .06em;
   touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -281,6 +293,7 @@ body.touch .card .keys { display: none; }
   <div id="speedfx"></div>
   <div id="flash"></div>
   <div id="callout" hidden></div>
+  <div id="padStatus"></div>
   <button id="muteBtn" aria-label="Sound on or off" title="Sound (M)">♪</button>
   <div id="power" hidden></div>
   <div id="editbar" hidden><span>Drag the buttons where you want them</span><button id="edReset">Reset</button><button class="go" id="edDone">Done</button></div>
@@ -315,6 +328,7 @@ body.touch .card .keys { display: none; }
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/BufferGeometryUtils.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>
 (() => {
   // ---------- tuning ----------
@@ -365,6 +379,7 @@ body.touch .card .keys { display: none; }
   let riders = [], state = 'menu', gt = 0, physAcc = 0, lastT = performance.now(), clock = 0;
   let camIdx = 0, roundMsg = '';
   const camMode = () => CAMS[camIdx].id;
+  const PAD_MODE = ((/^#pad-([A-Za-z0-9]{4})$/.exec(location.hash) || [])[1] || '').toUpperCase() || null;   // this phone is a controller for a PC
   let meIdx = 0;                                        // which rider this browser controls (a friend online gets another slot)
   const me = () => riders[meIdx] || riders[0];
   const isLocal = r => settings.mode === 'online' ? r.id === meIdx : r.human;
@@ -378,6 +393,7 @@ body.touch .card .keys { display: none; }
     const save = () => { try { localStorage.setItem('lightline-sound', JSON.stringify(prefs)); } catch (e) { /* storage blocked */ } };
     const MUSIC_VOL = .2, MASTER_VOL = .7;
     function init() {
+      if (PAD_MODE) return;                                // a phone controller stays silent
       if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
       try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
       master = ctx.createGain(); master.gain.value = prefs.sound ? MASTER_VOL : 0; master.connect(ctx.destination);
@@ -515,7 +531,7 @@ body.touch .card .keys { display: none; }
   composer.addPass(renderPass); composer.addPass(bloom);
 
   // player options (this device only)
-  const opts = { look: 'neon', steerStyle: 'joystick', quality: 'auto', touch: 'auto', btnSize: 'm', btnAlpha: 'normal', hand: 'r', layout: { r: {}, l: {} }, binds: null };
+  const opts = { rumble: true, look: 'neon', steerStyle: 'joystick', quality: 'auto', touch: 'auto', btnSize: 'm', btnAlpha: 'normal', hand: 'r', layout: { r: {}, l: {} }, binds: null };
   try { Object.assign(opts, JSON.parse(localStorage.getItem('lightline-opts') || '{}')); } catch (e) { /* storage blocked */ }
   if (!opts.layout || typeof opts.layout !== 'object') opts.layout = { r: {}, l: {} };
   // keyboard: every action and its keys (2-player split screen keeps fixed keys)
@@ -1799,9 +1815,10 @@ body.touch .card .keys { display: none; }
         let dx = (r.keyR ? 1 : 0) - (r.keyL ? 1 : 0), dz = (r.keyD ? 1 : 0) - (r.keyU ? 1 : 0);
         const top = r.remote ? r.remoteTop : camMode() === 'top';
         if (top && !dx && !dz && (r.touchDirX || r.touchDirZ)) { dx = r.touchDirX; dz = r.touchDirZ; }
+        if (top && !dx && !dz && (r.padDirX || r.padDirZ)) { dx = r.padDirX; dz = r.padDirZ; }
         // Overhead view: point where you want to go and the bike turns toward it
         if (top) r.steer = (dx || dz) ? Math.max(-1, Math.min(1, -angDiff(Math.atan2(-dz, dx), r.th) * 2.5)) : 0;
-        else r.steer = dx || r.touchSteer || 0;
+        else r.steer = dx || r.touchSteer || r.padSteer || 0;
       }
       else {
         r.aiTimer -= dt;
@@ -1847,14 +1864,14 @@ body.touch .card .keys { display: none; }
       r.suspY += r.suspV * dt;
       r.shake = Math.max(0, r.shake - dt * 1.8);
       // boost
-      const wants = r.human ? r.boostKey : r.wantBoost > 0;
+      const wants = r.human ? (r.boostKey || r.padBoost) : r.wantBoost > 0;
       if (r.turbo > 0) { r.turbo -= dt; r.boosting = true; }
       else {
         r.boosting = wants && r.boost > 0;
         r.boost = r.boosting ? Math.max(0, r.boost - 48 * dt) : Math.min(100, r.boost + 7 * dt);
       }
       // brake: down/S in rider views (X anywhere); bites hard and lets you turn much tighter
-      r.braking = !r.air && (r.human ? (r.brakeKey || (!(r.remote ? r.remoteTop : camMode() === 'top') && (r.keyD || r.touchBrake))) : r.aiBrake);
+      r.braking = !r.air && (r.human ? (r.brakeKey || r.padBrake || (!(r.remote ? r.remoteTop : camMode() === 'top') && (r.keyD || r.touchBrake))) : r.aiBrake);
       if (r.braking) r.boosting = false;
       const target = r.braking ? BRAKE_SPEED : r.turbo > 0 ? TURBO_SPEED : r.boosting ? BOOST_SPEED : SPEED;
       r.speed += Math.sign(target - r.speed) * Math.min(Math.abs(target - r.speed), (target > r.speed ? ACCEL * 1.6 : r.braking ? BRAKE_DECEL : ACCEL) * dt);
@@ -2335,6 +2352,9 @@ body.touch .card .keys { display: none; }
   function hideHud() { timerEl.hidden = true; bannerEl.hidden = true; boardEl.hidden = true; feedEl.innerHTML = ''; powerEl.hidden = true; slowEl.hidden = true; calloutEl.hidden = true; }
 
   function keyHelp(short) {
+    if (gpActive && settings.mode !== 'duo') return short
+      ? '<span><kbd>LS</kbd> steer</span><span><kbd>A</kbd> jump</span><span><kbd>LT</kbd> brake</span><span><kbd>RT</kbd> boost</span><span><kbd>LB</kbd><kbd>RB</kbd> shunt</span><span><kbd>X</kbd> power-up</span><span><kbd>Y</kbd> camera</span><span><kbd>View</kbd> scores</span><span><kbd>Start</kbd> pause</span>'
+      : '<div>Steer with the left stick or D-pad. <kbd>A</kbd> jumps (hold to fly higher), <kbd>LT</kbd> brakes, <kbd>RT</kbd> boosts</div><div><kbd>LB</kbd> / <kbd>RB</kbd> shunt left / right, <kbd>X</kbd> uses your power-up, <kbd>Y</kbd> changes camera</div><div>Hold <kbd>View</kbd> for the scoreboard, <kbd>Start</kbd> pauses. In menus: D-pad to move, <kbd>A</kbd> select, <kbd>B</kbd> back, <kbd>LB</kbd>/<kbd>RB</kbd> switch tabs</div>';
     const duo = settings.mode === 'duo', k = keysOf;
     if (short) return duo
       ? '<span>P1 <kbd>A</kbd><kbd>D</kbd> steer · <kbd>W</kbd> jump · <kbd>S</kbd> brake · <kbd>Q</kbd><kbd>E</kbd> shunt · <kbd>F</kbd> power · <kbd>Shift</kbd> boost</span><span>P2 <kbd>←</kbd><kbd>→</kbd> steer · <kbd>↑</kbd> jump · <kbd>↓</kbd> brake · <kbd>,</kbd><kbd>.</kbd> shunt · <kbd>;</kbd> power · <kbd>Enter</kbd> boost</span><span><kbd>V</kbd> camera · <kbd>Tab</kbd> scores · <kbd>P</kbd> pause</span>'
@@ -2351,6 +2371,7 @@ body.touch .card .keys { display: none; }
   addEventListener('appinstalled', () => { installPrompt = null; if (state === 'menu') showMenu(); });
 
   // ---------- settings panel (main menu Options tab and the pause screen) ----------
+  const gpConnectedName = () => { const g = navigator.getGamepads ? [...navigator.getGamepads()].find(Boolean) : null; return g ? gpName(g.id) : ''; };
   function optionsHtml() {
     const pick = (id, on, label) => `<button id="${id}" class="${on ? 'on' : ''}" aria-pressed="${on}">${label}</button>`;
     const t = touchOn();
@@ -2376,6 +2397,28 @@ body.touch .card .keys { display: none; }
       <div class="row"><button id="editLayout">Move buttons</button><button id="resetLayout">Reset positions</button></div>`;
     return `
       ${t ? touch : keyboard + touch}
+      ${PAD_MODE ? '' : `<div class="label">Phone as controller</div>
+      <div id="padPanel" class="tabbody">${
+        !padLink.status ? '<p class="hint">Use your phone as the gamepad for this computer. Works on the website, not inside Claude.</p><div class="row"><button id="padStart">Connect a phone</button></div>'
+        : padLink.status === 'opening' ? '<p class="hint">Getting a code…</p>'
+        : padLink.status === 'waiting' ? `${padLink.qr ? `<div class="qr"><img src="${padLink.qr}" alt="QR code that opens the phone controller"></div>` : ''}
+            <p class="hint">Scan this with your phone camera, or open this link on your phone:</p>
+            <div class="row"><input id="padUrl" readonly value="${padUrl()}" aria-label="Phone controller link" style="flex:1;min-width:0"><button id="padCopy">Copy</button></div>
+            <p class="hint">Waiting for the phone… (code ${padLink.code})</p><div class="row"><button id="padStop">Cancel</button></div>`
+        : padLink.status === 'connected' ? `<p>Phone connected. It drives <b>${padTarget() ? padTarget().name : 'you'}</b>${settings.mode === 'duo' ? ' (player 2)' : ''}.</p><div class="row"><button id="padStop">Disconnect phone</button></div>`
+        : `<p class="netmsg">${padLink.status}</p><div class="row"><button id="padStart">Try again</button></div>`
+      }</div>`}
+      <div class="label">Game controller</div>
+      ${gpConnectedName() ? `<p class="hint">${gpConnectedName()} connected.</p>` : '<p class="hint">Connect an Xbox, PlayStation or Bluetooth controller and press any button.</p>'}
+      <table class="binds"><tbody>
+        <tr><td>Steer</td><td><kbd>Left stick</kbd> <kbd>D-pad</kbd></td></tr><tr><td>Jump</td><td><kbd>A</kbd> / <kbd>✕</kbd></td></tr>
+        <tr><td>Boost / Brake</td><td><kbd>RT</kbd> / <kbd>LT</kbd></td></tr><tr><td>Shunt left / right</td><td><kbd>LB</kbd> / <kbd>RB</kbd></td></tr>
+        <tr><td>Power-up</td><td><kbd>X</kbd> / <kbd>□</kbd></td></tr><tr><td>Camera</td><td><kbd>Y</kbd> / <kbd>△</kbd></td></tr>
+        <tr><td>Pause / Scores</td><td><kbd>Start</kbd> / hold <kbd>View</kbd></td></tr>
+      </tbody></table>
+      <div class="label">Controller vibration</div>
+      <div class="row">${pick('rb-on', opts.rumble !== false, 'On')}${pick('rb-off', opts.rumble === false, 'Off')}</div>
+      <p class="hint">2-player split screen: controller 1 drives P1, controller 2 drives P2.</p>
       <div class="label">Look</div>
       <div class="row">${pick('lk-neon', opts.look !== 'day', 'Neon night')}${pick('lk-day', opts.look === 'day', 'Daylight')}</div>
       <div class="label">Graphics</div>
@@ -2385,11 +2428,18 @@ body.touch .card .keys { display: none; }
       <div class="row">${pick('snd', Sound.prefs.sound, `Sound ${Sound.prefs.sound ? 'on' : 'off'}`)}${pick('mus', Sound.prefs.music, `Music ${Sound.prefs.music ? 'on' : 'off'}`)}</div>`;
   }
   function bindOptions(rerender) {
+    optRerender = rerender;
+    const qq = sel => card.querySelector(sel);
+    if (qq('#padStart')) qq('#padStart').onclick = () => { startPadLink(); rerender(); };
+    if (qq('#padStop')) qq('#padStop').onclick = () => { stopPadLink(); rerender(); };
+    if (qq('#padCopy')) qq('#padCopy').onclick = () => { const i = qq('#padUrl'); navigator.clipboard.writeText(i.value).then(() => { qq('#padCopy').textContent = 'Copied'; }).catch(() => i.select()); };
     const q = sel => card.querySelector(sel) || {};
     const set = (k, v) => () => { opts[k] = v; saveOpts(); applyOpts(); rerender(); };
     for (const v of ['auto', 'on', 'off']) q('#tc-' + v).onclick = set('touch', v);
     for (const v of ['joystick', 'arrows']) q('#ss-' + v).onclick = set('steerStyle', v);
     for (const v of ['auto', 'high', 'low']) q('#q-' + v).onclick = set('quality', v);
+    q('#rb-on').onclick = () => { opts.rumble = true; saveOpts(); rumble(200, .6, .6); rerender(); };
+    q('#rb-off').onclick = () => { opts.rumble = false; saveOpts(); rerender(); };
     for (const v of ['neon', 'day']) q('#lk-' + v).onclick = () => { opts.look = v; saveOpts(); applyOpts(); buildMap(); if (state === 'menu') resetRound(); rerender(); };
     for (const v of ['s', 'm', 'l']) q('#bs-' + v).onclick = set('btnSize', v);
     for (const v of ['faint', 'normal', 'solid']) q('#ba-' + v).onclick = set('btnAlpha', v);
@@ -2600,7 +2650,7 @@ body.touch .card .keys { display: none; }
   function jump(r) { if (r && r.human && r.alive && state === 'play') { r.jumpReq = true; r.jumpHeld = true; } }
   function jumpUp(r) { if (r) r.jumpHeld = false; }
   function shunt(r, s) { if (r && r.human && r.alive && state === 'play') r.shuntReq = s; }
-  function usePowerKey(r) { if (r && r.human && r.alive && state === 'play' && r.power) r.useReq = true; }
+  function usePowerKey(r) { if (r && r.human && r.alive && state === 'play' && (r.power || PAD_MODE)) r.useReq = true; }
   const held = (code, down) => {
     const duo = settings.mode === 'duo', p1 = me(), p2 = duo ? riders[1] : me();
     if (!p1) return false;
@@ -2678,6 +2728,212 @@ body.touch .card .keys { display: none; }
   });
   addEventListener('blur', () => riders.forEach(r => { r.keyL = r.keyR = r.keyU = r.keyD = r.boostKey = r.brakeKey = false; }));
 
+  // ---------- game controllers (Gamepad API "standard" layout: Xbox, PlayStation and most Bluetooth/USB pads) ----------
+  const GP = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, BACK: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+  const gpPrev = {}, gpNav = {};
+  let gpActive = false, gpLast = null, gpBoard = false;
+  const gpName = id => /xbox|xinput/i.test(id) ? 'Xbox controller' : /054c|playstation|dualsense|dualshock/i.test(id) ? 'PlayStation controller' : 'Controller';
+  function toast(text) {
+    camLabel.textContent = text; camLabel.classList.remove('fade');
+    clearTimeout(camLabelTimer); camLabelTimer = setTimeout(() => camLabel.classList.add('fade'), 2200);
+  }
+  addEventListener('gamepadconnected', e => { toast(`${gpName(e.gamepad.id)} connected`); if (state === 'menu') showMenu(); });
+  addEventListener('gamepaddisconnected', e => {
+    toast(`${gpName(e.gamepad.id)} disconnected`);
+    for (const r of riders) r.padSteer = r.padDirX = r.padDirZ = 0, r.padBoost = r.padBrake = false;
+    if (!navigator.getGamepads || ![...navigator.getGamepads()].some(Boolean)) setGpActive(false);
+  });
+  function setGpActive(on) {
+    if (gpActive === on) return;
+    gpActive = on; document.body.classList.toggle('gamepad', on);
+    hints.innerHTML = keyHelp(true);
+  }
+  addEventListener('pointerdown', () => setGpActive(false));
+  addEventListener('keydown', () => setGpActive(false));
+  // rumble for your own crash, kills, shunts and landings
+  function rumble(ms, strong, weak) {
+    if (!opts.rumble || !gpLast) return;
+    try { const act = gpLast.vibrationActuator; if (act && act.playEffect) act.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }); } catch (e) { /* not supported */ }
+  }
+  const curve = v => Math.sign(v) * Math.pow(Math.max(0, (Math.abs(v) - .14) / .86), 1.2);
+  function pollGamepads(dt) {
+    if (!navigator.getGamepads) return;
+    const list = [...navigator.getGamepads()].filter(Boolean);
+    list.forEach((gp, n) => {
+      const prev = gpPrev[gp.index] || [];
+      const down = i => !!(gp.buttons[i] && gp.buttons[i].pressed), was = i => !!prev[i];
+      const pressed = i => down(i) && !was(i), released = i => !down(i) && was(i);
+      const val = i => gp.buttons[i] ? gp.buttons[i].value : 0;
+      const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
+      const anyInput = gp.buttons.some(b => b.pressed) || Math.abs(ax) > .3 || Math.abs(ay) > .3;
+      if (anyInput) { setGpActive(true); gpLast = gp; }
+      gpPrev[gp.index] = gp.buttons.map(b => b.pressed);
+      const duo = settings.mode === 'duo';
+      // menus and overlays: move focus with the D-pad / stick, A selects, B goes back, LB/RB switch tabs
+      if (n === 0 && !overlay.hidden && !(state === 'countdown')) { menuNav(gp, pressed, ax, ay, dt); return; }
+      if (n === 0 && editing) return;
+      if (n === 0 && pressed(GP.START)) { togglePause(); return; }
+      if (n === 0 && down(GP.BACK) !== gpBoard) { gpBoard = down(GP.BACK); showBoard(gpBoard); }
+      if (state !== 'play') return;
+      if (settings.mode === 'watch') { if (n === 0 && (pressed(GP.LB) || pressed(GP.LEFT))) cycleWatch(-1); if (n === 0 && (pressed(GP.RB) || pressed(GP.RIGHT))) cycleWatch(1); return; }
+      const r = duo ? riders[n] : n === 0 ? me() : null;
+      if (!r || !r.human) return;
+      if (n === 0 && pressed(GP.Y)) setCam(camIdx + 1);
+      if (!r.alive) {                                      // waiting to respawn: switch who you watch
+        if (pressed(GP.LEFT) || pressed(GP.LB)) cycleSpec(r, -1);
+        if (pressed(GP.RIGHT) || pressed(GP.RB)) cycleSpec(r, 1);
+        return;
+      }
+      const dpad = (down(GP.RIGHT) ? 1 : 0) - (down(GP.LEFT) ? 1 : 0), dpadZ = (down(GP.DOWN) ? 1 : 0) - (down(GP.UP) ? 1 : 0);
+      r.padSteer = dpad || curve(ax);
+      const strong = Math.hypot(ax, ay) > .4;
+      r.padDirX = dpad || (strong ? ax : 0); r.padDirZ = dpadZ || (strong ? ay : 0);
+      r.padBoost = val(GP.RT) > .25;
+      r.padBrake = val(GP.LT) > .25;
+      if (pressed(GP.A)) jump(r);
+      if (released(GP.A)) jumpUp(r);
+      if (pressed(GP.LB)) shunt(r, -1);
+      if (pressed(GP.RB)) shunt(r, 1);
+      if (pressed(GP.X)) usePowerKey(r);
+    });
+  }
+  function menuNav(gp, pressed, ax, ay, dt) {
+    const nav = gpNav[gp.index] || (gpNav[gp.index] = { t: 0 });
+    nav.t -= dt;
+    const els = [...document.querySelectorAll('#overlay button, #overlay input')].filter(e => e.offsetParent !== null && !e.disabled);
+    if (!els.length) return;
+    let cur = document.activeElement;
+    if (!els.includes(cur)) { if (pressed(GP.A) || pressed(GP.DOWN) || pressed(GP.UP) || Math.hypot(ax, ay) > .6) els[0].focus(); return; }
+    let dir = pressed(GP.RIGHT) ? [1, 0] : pressed(GP.LEFT) ? [-1, 0] : pressed(GP.DOWN) ? [0, 1] : pressed(GP.UP) ? [0, -1] : null;
+    if (!dir && nav.t <= 0 && Math.hypot(ax, ay) > .6) { dir = Math.abs(ax) > Math.abs(ay) ? [Math.sign(ax), 0] : [0, Math.sign(ay)]; nav.t = .22; }
+    if (Math.hypot(ax, ay) < .3) nav.t = 0;
+    if (dir) {
+      const a = cur.getBoundingClientRect(), acx = a.left + a.width / 2, acy = a.top + a.height / 2;
+      let best = null, bestS = Infinity;
+      for (const e of els) {
+        if (e === cur) continue;
+        const b = e.getBoundingClientRect(), dx = b.left + b.width / 2 - acx, dy = b.top + b.height / 2 - acy;
+        const along = dx * dir[0] + dy * dir[1], off = Math.abs(dx * dir[1]) + Math.abs(dy * dir[0]);
+        if (along <= 4) continue;
+        const sc = along + off * 2.2;
+        if (sc < bestS) { bestS = sc; best = e; }
+      }
+      if (best) { best.focus(); best.scrollIntoView({ block: 'nearest' }); }
+    }
+    if (pressed(GP.A)) cur.click();
+    if (pressed(GP.START) && state === 'paused') { togglePause(); return; }
+    if (pressed(GP.B)) {
+      if (state === 'paused') { if (card.querySelector('#pback')) card.querySelector('#pback').click(); else togglePause(); }
+      else if (state === 'menu' && menuTab !== 'play') { menuTab = 'play'; showMenu(); }
+    }
+    if (state === 'menu' && (pressed(GP.LB) || pressed(GP.RB))) {
+      const tabs = ['play', 'match', 'options'], i = tabs.indexOf(menuTab);
+      menuTab = tabs[(i + (pressed(GP.RB) ? 1 : 2)) % 3]; showMenu();
+      const t = card.querySelector('#tab-' + menuTab); if (t) t.focus();
+    }
+  }
+
+  // ---------- phone as controller ----------
+  // The PC opens a code; the phone scans a QR link (...#pad-CODE), becomes a controller screen and sends its
+  // touch input to the PC ~30 times a second over a direct connection (same PeerJS service as online play).
+  const padLink = { peer: null, conn: null, code: '', status: '', qr: '' };
+  const padTarget = () => settings.mode === 'duo' ? riders[1] : me();
+  const padUrl = () => location.href.split('#')[0] + '#pad-' + padLink.code;
+  let optRerender = null;
+  const padRerender = () => { if (!overlay.hidden && card.querySelector('#padPanel') && optRerender) optRerender(); };
+  function stopPadLink() {
+    try { if (padLink.peer) padLink.peer.destroy(); } catch (e) { /* closed */ }
+    Object.assign(padLink, { peer: null, conn: null, code: '', status: '', qr: '' }); clearPadInput();
+  }
+  function clearPadInput() { for (const r of riders) if (r.padFromPhone) { r.padSteer = r.padDirX = r.padDirZ = 0; r.padBoost = r.padBrake = false; r.padFromPhone = false; } }
+  function startPadLink() {
+    stopPadLink();
+    if (typeof Peer === 'undefined') { padLink.status = 'The connection library did not load. Check your internet connection.'; padRerender(); return; }
+    padLink.code = Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
+    padLink.status = 'opening';
+    const peer = padLink.peer = new Peer(ROOM_PREFIX + 'pad-' + padLink.code);
+    peer.on('open', () => {
+      if (padLink.peer !== peer) return;
+      padLink.status = 'waiting';
+      try { const qr = qrcode(0, 'M'); qr.addData(padUrl()); qr.make(); padLink.qr = qr.createDataURL(5, 2); } catch (e) { padLink.qr = ''; }
+      padRerender();
+    });
+    peer.on('error', err => {
+      if (padLink.peer !== peer) return;
+      if (err.type === 'unavailable-id') { startPadLink(); return; }
+      if (err.type === 'peer-unavailable') return;
+      padLink.status = netError(err); padRerender();
+    });
+    peer.on('connection', conn => {
+      conn.on('open', () => {
+        if (padLink.conn && padLink.conn !== conn) { try { padLink.conn.close(); } catch (e) { /* closed */ } }
+        padLink.conn = conn; padLink.status = 'connected';
+        const t = padTarget(); conn.send({ t: 'hello', who: t ? t.name : 'you' });
+        toast('Phone controller connected'); padRerender();
+      });
+      conn.on('data', onPadData);
+      conn.on('close', () => { if (padLink.conn !== conn) return; padLink.conn = null; padLink.status = 'waiting'; clearPadInput(); toast('Phone controller disconnected'); padRerender(); });
+    });
+  }
+  function onPadData(d) {
+    if (!d || typeof d !== 'object') return;
+    if (d.t === 'cmd') {
+      if (d.c === 'cam') setCam(camIdx + 1);
+      if (d.c === 'pause') togglePause();
+      return;
+    }
+    if (d.t !== 'in') return;
+    const r = padTarget(); if (!r) return;
+    const cl = v => Math.max(-1, Math.min(1, +v || 0)), lr = (d.r ? 1 : 0) - (d.l ? 1 : 0);
+    r.padFromPhone = true;
+    r.padSteer = cl(d.ts) || lr; r.padDirX = cl(d.tx) || lr; r.padDirZ = cl(d.tz);
+    r.padBoost = !!d.b; r.padBrake = !!(d.tb || d.k);
+    if (d.j) jump(r); else r.jumpHeld = !!d.jh && r.jumpHeld;
+    if (d.s === 1 || d.s === -1) shunt(r, d.s);
+    if (d.p) usePowerKey(r);
+  }
+  function padBuzz(name, forId) {                        // the phone vibrates for its rider's crash and kills
+    const t = padTarget();
+    if (!padLink.conn || !padLink.conn.open || !t || forId !== t.id) return;
+    const ms = { death: 140, kill: 45, streak: 80 }[name];
+    if (ms) padLink.conn.send({ t: 'buzz', ms });
+  }
+
+  // ----- the phone side: a controller screen
+  const padPhone = { conn: null };
+  const padStatusEl = document.getElementById('padStatus');
+  function padCmd(c) { if (padPhone.conn && padPhone.conn.open) padPhone.conn.send({ t: 'cmd', c }); }
+  function enterPadMode(code) {
+    opts.touch = 'on'; applyOpts();
+    document.body.classList.add('padmode', 'ingame');
+    overlay.hidden = true; mini.hidden = true; state = 'play';
+    const r = riders[0]; r.human = true; r.alive = true;
+    const say = (title, sub) => { padStatusEl.innerHTML = `<b>${title}</b>${sub ? `<small>${sub}</small>` : ''}`; };
+    say('Connecting to your PC…', `Code ${code}`);
+    if (typeof Peer === 'undefined') { say('Could not load the connection library', 'Check your internet connection and scan again.'); return; }
+    const peer = new Peer();
+    peer.on('open', () => {
+      const c = padPhone.conn = peer.connect(ROOM_PREFIX + 'pad-' + code, { reliable: true });
+      c.on('open', () => say('Phone controller connected', 'Play on your PC screen'));
+      c.on('data', d => {
+        if (d && d.t === 'hello') say('Phone controller connected', `You are driving ${String(d.who || '').replace(/[<>&"]/g, '')} on the PC`);
+        if (d && d.t === 'buzz' && navigator.vibrate) { try { navigator.vibrate(Math.min(300, +d.ms || 30)); } catch (e) { /* not allowed */ } }
+      });
+      c.on('close', () => say('Disconnected', 'On the PC, open Settings → Phone as controller and scan again.'));
+    });
+    peer.on('error', err => say(err.type === 'peer-unavailable' ? 'No PC is waiting with that code' : 'Connection problem', err.type === 'peer-unavailable' ? 'On the PC, open Settings → Phone as controller and scan the new QR code.' : netError(err)));
+    setInterval(() => {
+      const c = padPhone.conn; if (!c || !c.open) return;
+      const q = v => Math.round((v || 0) * 100) / 100;
+      const msg = { t: 'in', ts: q(r.touchSteer), tx: q(r.touchDirX), tz: q(r.touchDirZ), tb: r.touchBrake ? 1 : 0, l: r.keyL ? 1 : 0, r: r.keyR ? 1 : 0, b: r.boostKey ? 1 : 0, k: r.brakeKey ? 1 : 0, jh: r.jumpHeld ? 1 : 0 };
+      if (r.jumpReq) { msg.j = 1; r.jumpReq = false; }
+      if (r.shuntReq) { msg.s = r.shuntReq; r.shuntReq = 0; }
+      if (r.useReq) { msg.p = 1; r.useReq = false; }
+      c.send(msg);
+    }, 33);
+    try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); } catch (e) { /* not supported */ }
+  }
+
   // ---------- touch controls ----------
   // left thumb: a floating joystick (push sideways to steer, pull down to brake) or two arrow buttons;
   // right thumb: Jump, Boost, Power, Brake and Shunt buttons
@@ -2728,8 +2984,8 @@ body.touch .card .keys { display: none; }
   holdBtn('tPower', () => usePowerKey(me()));
   holdBtn('tShL', () => shunt(me(), -1));
   holdBtn('tShR', () => shunt(me(), 1));
-  holdBtn('tCam', () => setCam(camIdx + 1));
-  holdBtn('tPause', () => togglePause());
+  holdBtn('tCam', () => PAD_MODE ? padCmd('cam') : setCam(camIdx + 1));
+  holdBtn('tPause', () => PAD_MODE ? padCmd('pause') : togglePause());
   // touch button states: what you hold, what is recharging
   const tPower = document.getElementById('tPower'), tJump = document.getElementById('tJump'), tShL = document.getElementById('tShL'), tShR = document.getElementById('tShR');
   function updateTouch() {
@@ -2814,6 +3070,12 @@ body.touch .card .keys { display: none; }
     if (net.role === 'host') net.ev.push(['s', name, x ?? null, z ?? null, forId ?? null]);
     if (forId == null || forId === meIdx) Sound.sfx(name, x ?? undefined, z ?? undefined);
     if (forId === meIdx && (name === 'kill' || name === 'death')) screenFlash(name);
+    padBuzz(name, forId);
+    if (gpActive) {                                       // controller rumble
+      const RUMBLE = { death: [380, 1, .6], kill: [140, .3, .7], streak: [220, .5, .8], shunt: [90, .6, .3], land: [80, .45, .2], box: [60, .1, .4] };
+      const m = me(), mine = forId != null ? forId === meIdx : (x != null && m && m.alive && Math.hypot(x - m.x, z - m.z) < 2.5);
+      if (RUMBLE[name] && mine) rumble(...RUMBLE[name]);
+    }
     // a buzz on phones for your own crash, kills, pickups and bumps
     const BUZZ = { death: 90, kill: 35, streak: 60, box: 20, shunt: 15, land: 12 };
     if (BUZZ[name] && touchOn() && navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) {
@@ -3065,7 +3327,8 @@ body.touch .card .keys { display: none; }
     if (state === 'menu' || state === 'over') { if (++net.pingN % 15 === 0) net.conn.send({ t: 'ping' }); return; }
     const r = riders[meIdx];
     if (!r || state === 'menu') return;
-    const msg = { t: 'in', ts: Math.round((r.touchSteer || 0) * 100) / 100, tx: Math.round((r.touchDirX || 0) * 100) / 100, tz: Math.round((r.touchDirZ || 0) * 100) / 100, tb: r.touchBrake ? 1 : 0, l: r.keyL ? 1 : 0, r: r.keyR ? 1 : 0, u: r.keyU ? 1 : 0, d: r.keyD ? 1 : 0, b: r.boostKey ? 1 : 0, k: r.brakeKey ? 1 : 0, jh: r.jumpHeld ? 1 : 0, top: camMode() === 'top' ? 1 : 0 };
+    const r2 = v => Math.round((v || 0) * 100) / 100;
+    const msg = { t: 'in', ts: r2(r.touchSteer || r.padSteer), tx: r2(r.touchDirX || r.padDirX), tz: r2(r.touchDirZ || r.padDirZ), tb: r.touchBrake || r.padBrake ? 1 : 0, l: r.keyL ? 1 : 0, r: r.keyR ? 1 : 0, u: r.keyU ? 1 : 0, d: r.keyD ? 1 : 0, b: r.boostKey || r.padBoost ? 1 : 0, k: r.brakeKey ? 1 : 0, jh: r.jumpHeld ? 1 : 0, top: camMode() === 'top' ? 1 : 0 };
     if (r.jumpReq) { msg.j = 1; r.jumpReq = false; }
     if (r.shuntReq) { msg.s = r.shuntReq; r.shuntReq = 0; }
     if (r.useReq) { msg.p = 1; r.useReq = false; }
@@ -3082,7 +3345,9 @@ body.touch .card .keys { display: none; }
   addEventListener('resize', resize);
 
   function frame(t) {
+    if (PAD_MODE) { requestAnimationFrame(frame); return; }   // a phone controller draws no game
     const dt = Math.min(.1, (t - lastT) / 1000); lastT = t; clock += dt;
+    pollGamepads(dt);
     if (net.role === 'guest') {
       guestInterp(dt);
       if (state === 'play' || state === 'between') updateHud();
@@ -3111,6 +3376,7 @@ body.touch .card .keys { display: none; }
   const hashCode = /^#([A-Za-z0-9]{4})$/.exec(location.hash);
   if (hashCode) { settings.mode = 'online'; joinCode = hashCode[1].toUpperCase(); }
   buildMap(); makeRiders(); resetRound(); applyOpts(); resize(); renderScores(); showMenu();
+  if (PAD_MODE) enterPadMode(PAD_MODE);
   requestAnimationFrame(frame);
 })();
 </script>
