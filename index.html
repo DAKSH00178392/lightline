@@ -1658,10 +1658,16 @@ body.touch .card .keys { display: none; }
   function optionsHtml() {
     const pick = (id, on, label) => `<button id="${id}" class="${on ? 'on' : ''}" aria-pressed="${on}">${label}</button>`;
     const t = touchOn();
-    return `
+    const keyboard = `
+      <div class="label">Keyboard keys</div>
+      <table class="binds"><tbody>${BIND_ACTIONS.map(([id, label]) => `<tr><td>${label}</td><td>${keysOf(id)}</td><td><button id="kb-${id}" class="${rebindAction === id ? 'listening' : ''}">${rebindAction === id ? 'Press a key…' : 'Change'}</button></td></tr>`).join('')}</tbody></table>
+      <div class="row"><button id="kbReset">Reset keys</button></div>
+      <p class="hint">${rebindAction ? 'Press the new key now, or Esc to cancel.' : '2-player split screen keeps its fixed keys.'}</p>`;
+    const touch = `
+      <div class="label">Phone and touch buttons</div>
+      ${t ? '' : '<p class="hint">These apply on phones and tablets, or here if you turn touch controls on.</p>'}
       <div class="label">Touch controls</div>
       <div class="row">${pick('tc-auto', opts.touch === 'auto', 'Auto')}${pick('tc-on', opts.touch === 'on', 'On')}${pick('tc-off', opts.touch === 'off', 'Off')}</div>
-      ${t ? `
       <div class="label">Steering</div>
       <div class="row">${pick('ss-joystick', opts.steerStyle === 'joystick', 'Joystick')}${pick('ss-arrows', opts.steerStyle === 'arrows', 'Arrow buttons')}</div>
       <p class="hint">Joystick: put your thumb down anywhere on the steering side, push sideways to steer, pull down to brake.</p>
@@ -1671,11 +1677,9 @@ body.touch .card .keys { display: none; }
       <div class="row">${pick('bs-s', opts.btnSize === 's', 'Small')}${pick('bs-m', opts.btnSize === 'm', 'Medium')}${pick('bs-l', opts.btnSize === 'l', 'Large')}</div>
       <div class="label">Buttons</div>
       <div class="row">${pick('ba-faint', opts.btnAlpha === 'faint', 'See-through')}${pick('ba-normal', opts.btnAlpha === 'normal', 'Normal')}${pick('ba-solid', opts.btnAlpha === 'solid', 'Solid')}</div>
-      <div class="row"><button id="editLayout">Move buttons</button><button id="resetLayout">Reset positions</button></div>` : `
-      <div class="label">Keyboard</div>
-      <table class="binds"><tbody>${BIND_ACTIONS.map(([id, label]) => `<tr><td>${label}</td><td>${keysOf(id)}</td><td><button id="kb-${id}" class="${rebindAction === id ? 'listening' : ''}">${rebindAction === id ? 'Press a key…' : 'Change'}</button></td></tr>`).join('')}</tbody></table>
-      <div class="row"><button id="kbReset">Reset keys</button></div>
-      <p class="hint">${rebindAction ? 'Press the new key now, or Esc to cancel.' : '2-player split screen keeps its fixed keys.'}</p>`}
+      <div class="row"><button id="editLayout">Move buttons</button><button id="resetLayout">Reset positions</button></div>`;
+    return `
+      ${t ? touch : keyboard + touch}
       <div class="label">Graphics</div>
       <div class="row">${pick('q-auto', opts.quality === 'auto', 'Auto')}${pick('q-high', opts.quality === 'high', 'High')}${pick('q-low', opts.quality === 'low', 'Low')}</div>
       <p class="hint">High adds glow and a mirror floor. Auto uses Low on phones so the game runs smoothly.</p>
