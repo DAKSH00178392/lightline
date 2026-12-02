@@ -174,6 +174,23 @@ footer { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; fon
 .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 8px 16px; }
 .tabs button.on { border-bottom-color: var(--p1); color: var(--p1); }
 .tabbody { display: flex; flex-direction: column; gap: 12px; }
+.subtabs { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.subtabs button { padding: 6px 12px; font-size: 13px; border-radius: 999px; }
+.subtabs button.on { border-color: var(--p1); color: var(--p1); }
+.morekeys summary { cursor: pointer; color: var(--dim, #9aa); font-size: 13px; padding: 4px; }
+.morekeys .keys { margin-top: 8px; }
+.opt { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* phones held sideways and other short, wide screens: settings side by side in two columns */
+@media (max-height: 560px) and (min-width: 600px) {
+  .card.menu { max-width: min(860px, 96vw); }
+  .optbody { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; align-items: start; }
+  .optbody > .wide, .optbody > .hint, .optbody > .morekeys, .optbody > .binds, .optbody > .row, .optbody > .label { grid-column: 1 / -1; }
+  .optbody .binds tbody { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
+  .optbody .binds tr { display: flex; align-items: center; gap: 6px; }
+  .optbody .binds td:first-child { flex: 1; text-align: left; }
+  .optbody > .span2 { grid-column: 1 / -1; }
+  .card.menu h2 { margin: 0; font-size: 1.3rem; }
+}
 .modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .modes button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px 12px; }
 .modes button small { font: 500 .68rem var(--mono); letter-spacing: 0; text-transform: none; color: var(--dim); }
@@ -2376,32 +2393,41 @@ body.touch .card .keys { display: none; }
 
   // ---------- settings panel (main menu Options tab and the pause screen) ----------
   const gpConnectedName = () => { const g = navigator.getGamepads ? [...navigator.getGamepads()].find(Boolean) : null; return g ? gpName(g.id) : ''; };
+  // Settings is split into short sections so nothing needs long scrolling
+  let optSec = '';
+  const optSections = () => [
+    ...(touchOn() ? [] : [['keys', 'Keys']]),
+    ['touch', 'Touch'],
+    ['ctrl', 'Controllers'],
+    ['display', 'Display & sound'],
+  ];
   function optionsHtml() {
     const pick = (id, on, label) => `<button id="${id}" class="${on ? 'on' : ''}" aria-pressed="${on}">${label}</button>`;
-    const t = touchOn();
+    const t = touchOn(), secs = optSections();
+    if (!secs.some(([id]) => id === optSec)) optSec = secs[0][0];
     const keyboard = `
       <div class="label">Keyboard keys</div>
       <table class="binds"><tbody>${BIND_ACTIONS.map(([id, label]) => `<tr><td>${label}</td><td>${keysOf(id)}</td><td><button id="kb-${id}" class="${rebindAction === id ? 'listening' : ''}">${rebindAction === id ? 'Press a key…' : 'Change'}</button></td></tr>`).join('')}</tbody></table>
       <div class="row"><button id="kbReset">Reset keys</button></div>
-      <p class="hint">${rebindAction ? 'Press the new key now, or Esc to cancel.' : '2-player split screen keeps its fixed keys.'}</p>`;
+      <p class="hint">${rebindAction ? 'Press the new key now, or Esc to cancel.' : '2-player split screen keeps its fixed keys.'}</p>
+      <details class="morekeys"><summary>Show all keys (including split screen)</summary><div class="keys">${keyHelp()}</div></details>`;
     const touch = `
-      <div class="label">Phone and touch buttons</div>
       ${t ? '' : '<p class="hint">These apply on phones and tablets, or here if you turn touch controls on.</p>'}
-      <div class="label">Touch controls</div>
-      <div class="row">${pick('tc-auto', opts.touch === 'auto', 'Auto')}${pick('tc-on', opts.touch === 'on', 'On')}${pick('tc-off', opts.touch === 'off', 'Off')}</div>
-      <div class="label">Steering</div>
-      <div class="row">${pick('ss-joystick', opts.steerStyle === 'joystick', 'Joystick')}${pick('ss-arrows', opts.steerStyle === 'arrows', 'Arrow buttons')}</div>
-      <p class="hint">Joystick: put your thumb down anywhere on the steering side, push sideways to steer, pull down to brake.</p>
-      <div class="label">Steer with</div>
-      <div class="row">${pick('hand-r', opts.hand !== 'l', 'Left thumb')}${pick('hand-l', opts.hand === 'l', 'Right thumb')}</div>
-      <div class="label">Button size</div>
-      <div class="row">${pick('bs-s', opts.btnSize === 's', 'Small')}${pick('bs-m', opts.btnSize === 'm', 'Medium')}${pick('bs-l', opts.btnSize === 'l', 'Large')}</div>
-      <div class="label">Buttons</div>
-      <div class="row">${pick('ba-faint', opts.btnAlpha === 'faint', 'See-through')}${pick('ba-normal', opts.btnAlpha === 'normal', 'Normal')}${pick('ba-solid', opts.btnAlpha === 'solid', 'Solid')}</div>
-      <div class="row"><button id="editLayout">Move buttons</button><button id="resetLayout">Reset positions</button></div>`;
-    return `
-      ${t ? touch : keyboard + touch}
-      ${PAD_MODE ? '' : `<div class="label">Phone as controller</div>
+      <div class="opt"><div class="label">Touch controls</div>
+      <div class="row">${pick('tc-auto', opts.touch === 'auto', 'Auto')}${pick('tc-on', opts.touch === 'on', 'On')}${pick('tc-off', opts.touch === 'off', 'Off')}</div></div>
+      <div class="opt"><div class="label">Steering</div>
+      <div class="row">${pick('ss-joystick', opts.steerStyle === 'joystick', 'Joystick')}${pick('ss-arrows', opts.steerStyle === 'arrows', 'Arrow buttons')}</div></div>
+      <div class="opt"><div class="label">Steer with</div>
+      <div class="row">${pick('hand-r', opts.hand !== 'l', 'Left thumb')}${pick('hand-l', opts.hand === 'l', 'Right thumb')}</div></div>
+      <div class="opt"><div class="label">Button size</div>
+      <div class="row">${pick('bs-s', opts.btnSize === 's', 'Small')}${pick('bs-m', opts.btnSize === 'm', 'Medium')}${pick('bs-l', opts.btnSize === 'l', 'Large')}</div></div>
+      <div class="opt"><div class="label">Buttons</div>
+      <div class="row">${pick('ba-faint', opts.btnAlpha === 'faint', 'See-through')}${pick('ba-normal', opts.btnAlpha === 'normal', 'Normal')}${pick('ba-solid', opts.btnAlpha === 'solid', 'Solid')}</div></div>
+      <div class="opt"><div class="label">Button positions</div>
+      <div class="row"><button id="editLayout">Move buttons</button><button id="resetLayout">Reset</button></div></div>
+      <p class="hint wide">${opts.steerStyle === 'arrows' ? 'Arrow buttons: hold left or right to steer.' : 'Joystick: put your thumb down anywhere on the steering side, push sideways to steer, pull down to brake.'}</p>`;
+    const ctrl = `
+      ${PAD_MODE ? '' : `<div class="opt${padLink.status === 'open' ? ' wide' : ''}"><div class="label">Phone as controller</div>
       <div id="padPanel" class="tabbody">${
         !padLink.status ? `<p class="hint">Use your phone as the gamepad for this computer${settings.mode === 'duo' ? '. In split screen, each player can connect their own phone' : ''}. Works on the website, not inside Claude.</p><div class="row"><button id="padStart">Connect ${settings.mode === 'duo' ? 'phones' : 'a phone'}</button></div>`
         : padLink.status === 'opening' ? '<p class="hint">Getting a code…</p>'
@@ -2415,8 +2441,8 @@ body.touch .card .keys { display: none; }
             <p class="hint">Scan with the phone's camera. Code ${padLink.code}.</p>
             <div class="row"><button id="padStop">${padConnCount() ? 'Disconnect phones' : 'Cancel'}</button></div>`
         : `<p class="netmsg">${padLink.status}</p><div class="row"><button id="padStart">Try again</button></div>`
-      }</div>`}
-      <div class="label">Game controller</div>
+      }</div></div>`}
+      <div class="opt span2"><div class="label">Game controller</div>
       ${gpConnectedName() ? `<p class="hint">${gpConnectedName()} connected.</p>` : '<p class="hint">Connect an Xbox, PlayStation or Bluetooth controller and press any button.</p>'}
       <table class="binds"><tbody>
         <tr><td>Steer</td><td><kbd>Left stick</kbd> <kbd>D-pad</kbd></td></tr><tr><td>Jump</td><td><kbd>A</kbd> / <kbd>✕</kbd></td></tr>
@@ -2426,18 +2452,25 @@ body.touch .card .keys { display: none; }
       </tbody></table>
       <div class="label">Controller vibration</div>
       <div class="row">${pick('rb-on', opts.rumble !== false, 'On')}${pick('rb-off', opts.rumble === false, 'Off')}</div>
-      <p class="hint">2-player split screen: controller 1 drives P1, controller 2 drives P2.</p>
-      <div class="label">Look</div>
-      <div class="row">${pick('lk-neon', opts.look !== 'day', 'Neon night')}${pick('lk-day', opts.look === 'day', 'Daylight')}</div>
-      <div class="label">Graphics</div>
+      <p class="hint">2-player split screen: controller 1 drives P1, controller 2 drives P2.</p></div>`;
+    const display = `
+      <div class="opt"><div class="label">Look</div>
+      <div class="row">${pick('lk-neon', opts.look !== 'day', 'Neon night')}${pick('lk-day', opts.look === 'day', 'Daylight')}</div></div>
+      <div class="opt"><div class="label">Audio</div>
+      <div class="row">${pick('snd', Sound.prefs.sound, `Sound ${Sound.prefs.sound ? 'on' : 'off'}`)}${pick('mus', Sound.prefs.music, `Music ${Sound.prefs.music ? 'on' : 'off'}`)}</div></div>
+      <div class="opt wide"><div class="label">Graphics</div>
       <div class="row">${pick('q-auto', opts.quality === 'auto', 'Auto')}${pick('q-high', opts.quality === 'high', 'High')}${pick('q-low', opts.quality === 'low', 'Low')}</div>
-      <p class="hint">High adds glow and a mirror floor. Auto uses Low on phones so the game runs smoothly.</p>
-      <div class="label">Audio</div>
-      <div class="row">${pick('snd', Sound.prefs.sound, `Sound ${Sound.prefs.sound ? 'on' : 'off'}`)}${pick('mus', Sound.prefs.music, `Music ${Sound.prefs.music ? 'on' : 'off'}`)}</div>`;
+      <p class="hint">High adds glow and a mirror floor. Auto uses Low on phones so the game runs smoothly.</p></div>`;
+    const body = { keys: keyboard, touch, ctrl, display }[optSec];
+    return `
+      <div class="subtabs" role="tablist" aria-label="Settings sections">${secs.map(([id, label]) =>
+        `<button role="tab" id="os-${id}" aria-selected="${optSec === id}" class="${optSec === id ? 'on' : ''}">${label}</button>`).join('')}</div>
+      <div class="tabbody optbody" role="tabpanel">${body}</div>`;
   }
   function bindOptions(rerender) {
     optRerender = rerender;
     const qq = sel => card.querySelector(sel);
+    for (const [id] of optSections()) if (qq('#os-' + id)) qq('#os-' + id).onclick = () => { optSec = id; rebindAction = null; rerender(); };
     if (qq('#padStart')) qq('#padStart').onclick = () => { startPadLink(); rerender(); };
     if (qq('#padStop')) qq('#padStop').onclick = () => { stopPadLink(); rerender(); };
     for (const slot of [0, 1, 2]) if (qq('#padCopy' + slot)) qq('#padCopy' + slot).onclick = () => { const i = qq('#padUrl' + slot); navigator.clipboard.writeText(i.value).then(() => { qq('#padCopy' + slot).textContent = 'Copied'; }).catch(() => i.select()); };
@@ -2533,9 +2566,7 @@ body.touch .card .keys { display: none; }
       <div class="row">${Object.entries(TRAILS).map(([k, v]) => pick('t-' + k, settings.trail === k, v.label)).join('')}</div>
       <p class="hint">${settings.trail === 'endless' ? 'Walls stay all match, so the arena keeps filling up.' : `Each wall keeps only its newest ${TRAILS[settings.trail].len} m; the oldest part fades away.`}</p>`;
 
-    const optionsTab = optionsHtml() + (touchOn() ? '' : `
-      <div class="label">Keyboard help</div>
-      <div class="keys">${keyHelp()}</div>`);
+    const optionsTab = optionsHtml();
 
     card.innerHTML = `
       <h2>Lightline</h2>
