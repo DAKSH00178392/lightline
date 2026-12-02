@@ -1772,9 +1772,9 @@ body.touch .card .keys { display: none; }
       <div class="row">${Object.entries(TRAILS).map(([k, v]) => pick('t-' + k, settings.trail === k, v.label)).join('')}</div>
       <p class="hint">${settings.trail === 'endless' ? 'Walls stay all match, so the arena keeps filling up.' : `Each wall keeps only its newest ${TRAILS[settings.trail].len} m; the oldest part fades away.`}</p>`;
 
-    const optionsTab = optionsHtml() + `
+    const optionsTab = optionsHtml() + (touchOn() ? '' : `
       <div class="label">Keyboard help</div>
-      <div class="keys">${keyHelp()}</div>`;
+      <div class="keys">${keyHelp()}</div>`);
 
     card.innerHTML = `
       <h2>Lightline</h2>
