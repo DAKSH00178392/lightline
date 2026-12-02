@@ -169,7 +169,35 @@ body.touch.ingame #touch { display: block; }
   background: rgba(13, 16, 32, .5); border: 2px solid rgba(217, 222, 245, .32); color: var(--fg); font: 700 .74rem var(--display); letter-spacing: .06em;
   touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 #touch .tb.on { background: rgba(217, 222, 245, .28); border-color: var(--fg); }
-#touch .tb.cd { opacity: .4; }
+#touch .tb { opacity: var(--tba, 1); }
+#touch .tb.cd { opacity: calc(var(--tba, 1) * .4); }
+#touch.solid .tb { background: rgba(13, 16, 32, .9); }
+/* left-handed: steer with the right thumb, buttons on the left */
+body.lefty #joyzone { left: auto; right: 0; }
+body.lefty #joybase { left: auto; right: calc(var(--sr) + 18px); }
+body.lefty #tl { left: auto; right: calc(var(--sr) + 98px); }
+body.lefty #tr { left: auto; right: var(--sr); }
+body.lefty #tJump { right: auto; left: var(--sl); }
+body.lefty #tBoost { right: auto; left: calc(var(--sl) + 98px); }
+body.lefty #tPower { right: auto; left: calc(var(--sl) + 10px); }
+body.lefty #tShR { right: auto; left: calc(var(--sl) + 148px); }
+body.lefty #tShL { right: auto; left: calc(var(--sl) + 90px); }
+body.lefty #tBrake { right: auto; left: calc(var(--sl) + 180px); }
+/* button layout editor */
+body.editing #touch { display: block; }
+body.editing #touch .tb, body.editing #joybase { outline: 2px dashed rgba(159, 247, 216, .7); outline-offset: 3px; cursor: grab; pointer-events: auto; opacity: 1; }
+body.editing #joyzone { pointer-events: none; }
+body.editing #joybase { opacity: 1; }
+body.editing.arrows #joybase { display: none; }
+#editbar { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 8; display: flex; gap: 8px; align-items: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font-size: .74rem; white-space: nowrap; }
+/* keyboard bindings table */
+table.binds { width: 100%; border-collapse: collapse; font-size: .78rem; }
+table.binds td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+table.binds td:last-child { text-align: right; }
+table.binds button { padding: 4px 9px; font-size: .68rem; }
+table.binds button.listening { border-color: var(--p4); color: var(--p4); }
+.dim { color: var(--dim); }
 #touch .tb small { font: 500 .52rem var(--mono); letter-spacing: .08em; color: var(--dim); }
 #tJump { width: 86px; height: 86px; right: var(--sr); bottom: var(--sb); border-color: rgba(255, 243, 176, .6); color: var(--pad); font-size: .86rem; }
 #tBoost { width: 68px; height: 68px; right: calc(var(--sr) + 98px); bottom: var(--sb); border-color: rgba(255, 63, 164, .6); color: var(--p1); }
@@ -245,6 +273,7 @@ body.touch .card .keys { display: none; }
   <div id="callout" hidden></div>
   <button id="muteBtn" aria-label="Sound on or off" title="Sound (M)">♪</button>
   <div id="power" hidden></div>
+  <div id="editbar" hidden><span>Drag the buttons where you want them</span><button id="edReset">Reset</button><button class="go" id="edDone">Done</button></div>
   <div id="touch">
     <div id="joyzone"><div id="joybase"><div id="joyknob"></div></div></div>
     <div id="arrows"><button id="tl" class="tb" aria-label="Steer left">◀</button><button id="tr" class="tb" aria-label="Steer right">▶</button></div>
@@ -464,8 +493,21 @@ body.touch .card .keys { display: none; }
   composer.addPass(renderPass); composer.addPass(bloom);
 
   // player options (this device only)
-  const opts = { steerStyle: 'joystick', quality: 'auto', touch: 'auto' };
+  const opts = { steerStyle: 'joystick', quality: 'auto', touch: 'auto', btnSize: 'm', btnAlpha: 'normal', hand: 'r', layout: { r: {}, l: {} }, binds: null };
   try { Object.assign(opts, JSON.parse(localStorage.getItem('lightline-opts') || '{}')); } catch (e) { /* storage blocked */ }
+  if (!opts.layout || typeof opts.layout !== 'object') opts.layout = { r: {}, l: {} };
+  // keyboard: every action and its keys (2-player split screen keeps fixed keys)
+  const BIND_ACTIONS = [['left', 'Steer left'], ['right', 'Steer right'], ['jump', 'Jump'], ['brake', 'Brake'], ['boost', 'Boost'],
+    ['shuntL', 'Shunt left'], ['shuntR', 'Shunt right'], ['power', 'Use power-up'], ['camera', 'Change camera'], ['pause', 'Pause']];
+  const BIND_DEFAULTS = { left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], jump: ['ArrowUp', 'KeyW', 'KeyJ'], brake: ['ArrowDown', 'KeyS', 'KeyX'],
+    boost: ['Space'], shuntL: ['KeyQ'], shuntR: ['KeyE'], power: ['KeyF'], camera: ['KeyV', 'KeyC'], pause: ['KeyP', 'Escape'] };
+  const binds = () => Object.assign({}, BIND_DEFAULTS, opts.binds || {});
+  const actionOf = code => { const b = binds(); for (const [a] of BIND_ACTIONS) if ((b[a] || []).includes(code)) return a; return null; };
+  const KEY_NAMES = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Space: 'Space', Escape: 'Esc', Enter: 'Enter', Tab: 'Tab',
+    ShiftLeft: 'L-Shift', ShiftRight: 'R-Shift', ControlLeft: 'L-Ctrl', ControlRight: 'R-Ctrl', AltLeft: 'L-Alt', AltRight: 'R-Alt', Backspace: 'Backspace',
+    Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\', Minus: '-', Equal: '=', Backquote: '`' };
+  const keyLabel = c => KEY_NAMES[c] || c.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num ');
+  const keysOf = a => (binds()[a] || []).map(c => `<kbd>${keyLabel(c)}</kbd>`).join(' ') || '<span class="dim">none</span>';
   const saveOpts = () => { try { localStorage.setItem('lightline-opts', JSON.stringify(opts)); } catch (e) { /* storage blocked */ } };
   const coarse = matchMedia('(pointer: coarse)').matches;
   const touchOn = () => opts.touch === 'on' || (opts.touch === 'auto' && coarse);
@@ -495,9 +537,16 @@ body.touch .card .keys { display: none; }
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W + 300, H + 300),
     new THREE.MeshStandardMaterial({ color: 0x070914, roughness: .5, metalness: .4, transparent: true, opacity: .8 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = .004; scene.add(floor);
+  const BTN_ZOOM = { s: .82, m: 1, l: 1.2 };
   function applyOpts() {
     document.body.classList.toggle('touch', touchOn());
     document.body.classList.toggle('arrows', opts.steerStyle === 'arrows');
+    document.body.classList.toggle('lefty', opts.hand === 'l');
+    const tEl = document.getElementById('touch');
+    tEl.style.zoom = BTN_ZOOM[opts.btnSize] || 1;
+    tEl.style.setProperty('--tba', { faint: .45, normal: 1, solid: 1 }[opts.btnAlpha] || 1);
+    tEl.classList.toggle('solid', opts.btnAlpha === 'solid');
+    if (typeof applyLayout === 'function') applyLayout();
     const low = lowGfx();
     mirror.visible = !low;                                   // the mirror re-renders the scene: skip it on low
     floor.material.transparent = !low; floor.material.opacity = low ? 1 : .8; floor.material.needsUpdate = true;
@@ -1590,19 +1639,65 @@ body.touch .card .keys { display: none; }
   function hideHud() { timerEl.hidden = true; bannerEl.hidden = true; boardEl.hidden = true; feedEl.innerHTML = ''; powerEl.hidden = true; slowEl.hidden = true; calloutEl.hidden = true; }
 
   function keyHelp(short) {
-    const duo = settings.mode === 'duo';
+    const duo = settings.mode === 'duo', k = keysOf;
     if (short) return duo
       ? '<span>P1 <kbd>A</kbd><kbd>D</kbd> steer · <kbd>W</kbd> jump · <kbd>S</kbd> brake · <kbd>Q</kbd><kbd>E</kbd> shunt · <kbd>F</kbd> power · <kbd>Shift</kbd> boost</span><span>P2 <kbd>←</kbd><kbd>→</kbd> steer · <kbd>↑</kbd> jump · <kbd>↓</kbd> brake · <kbd>,</kbd><kbd>.</kbd> shunt · <kbd>;</kbd> power · <kbd>Enter</kbd> boost</span><span><kbd>V</kbd> camera · <kbd>Tab</kbd> scores · <kbd>P</kbd> pause</span>'
-      : '<span><kbd>←</kbd><kbd>→</kbd> steer</span><span><kbd>↑</kbd> jump</span><span><kbd>↓</kbd> brake</span><span><kbd>Q</kbd><kbd>E</kbd> shunt</span><span><kbd>F</kbd> power-up</span><span><kbd>Space</kbd> boost</span><span><kbd>V</kbd> camera</span><span><kbd>Tab</kbd> scores</span><span><kbd>P</kbd> pause</span>';
+      : `<span>${k('left')} ${k('right')} steer</span><span>${k('jump')} jump</span><span>${k('brake')} brake</span><span>${k('shuntL')} ${k('shuntR')} shunt</span><span>${k('power')} power-up</span><span>${k('boost')} boost</span><span>${k('camera')} camera</span><span><kbd>Tab</kbd> scores</span><span>${k('pause')} pause</span>`;
     return duo
       ? '<div><b>P1</b> steer <kbd>A</kbd> <kbd>D</kbd>, jump <kbd>W</kbd>, brake <kbd>S</kbd>, shunt <kbd>Q</kbd> / <kbd>E</kbd>, power-up <kbd>F</kbd>, boost <kbd>Shift</kbd></div><div><b>P2</b> steer <kbd>←</kbd> <kbd>→</kbd>, jump <kbd>↑</kbd>, brake <kbd>↓</kbd>, shunt <kbd>,</kbd> / <kbd>.</kbd>, power-up <kbd>;</kbd>, boost <kbd>Enter</kbd></div><div>Overhead view: P1 jump <kbd>R</kbd> brake <kbd>X</kbd>; P2 jump <kbd>/</kbd> brake <kbd>\\</kbd></div><div><kbd>V</kbd> or <kbd>C</kbd> cycles cameras, <kbd>1</kbd>–<kbd>6</kbd> picks one. Hold <kbd>Tab</kbd> for the scoreboard. Pause <kbd>P</kbd></div>'
-      : '<div>Hold <kbd>←</kbd> <kbd>→</kbd> or <kbd>A</kbd> <kbd>D</kbd> to steer</div><div><kbd>↑</kbd> <kbd>W</kbd> or <kbd>J</kbd> jump: tap for a hop, hold to fly higher over walls</div><div><kbd>↓</kbd> <kbd>S</kbd> or <kbd>X</kbd> brake: slows you hard and turns much tighter</div><div><kbd>Q</kbd> / <kbd>E</kbd> shunt left / right: a sideways dash that knocks riders off their line. If they crash within 2.5 s, the kill is yours</div><div>Ride through a <b>?</b> box to grab a random power-up and fire it with <kbd>F</kbd>: Ghost (ride through light walls), Mega trail (a wall too tall to jump), Shield (survive one crash), Slow-mo (rivals at half speed), Wipe (erase rivals&rsquo; walls)</div><div>Hold <kbd>Space</kbd> to boost. Booster pads give a turbo burst; white ramps launch you</div><div><kbd>V</kbd> or <kbd>C</kbd> cycles cameras, <kbd>1</kbd>–<kbd>6</kbd> picks one. In Overhead, press the direction you want to go</div><div>Hold <kbd>Tab</kbd> for the scoreboard · Pause <kbd>P</kbd> · phones: on-screen buttons</div>';
+      : `<div>Hold ${k('left')} / ${k('right')} to steer. ${k('jump')} jumps: tap for a hop, hold to fly higher over walls</div><div>${k('brake')} brakes hard and turns tighter. ${k('shuntL')} / ${k('shuntR')} shunt left / right: if a rider you knock crashes within 2.5 s, the kill is yours</div><div>Ride through a <b>?</b> box for a random power-up and fire it with ${k('power')}. Hold ${k('boost')} to boost</div><div>${k('camera')} changes camera (<kbd>1</kbd>–<kbd>6</kbd> picks one). Hold <kbd>Tab</kbd> for the scoreboard. ${k('pause')} pauses</div><div>Change any key in Options → Keyboard</div>`;
   }
+
 
   // installable website: Chrome tells us when the game can be installed as an app
   let installPrompt = null;
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (state === 'menu') showMenu(); });
   addEventListener('appinstalled', () => { installPrompt = null; if (state === 'menu') showMenu(); });
+
+  // ---------- settings panel (main menu Options tab and the pause screen) ----------
+  function optionsHtml() {
+    const pick = (id, on, label) => `<button id="${id}" class="${on ? 'on' : ''}" aria-pressed="${on}">${label}</button>`;
+    const t = touchOn();
+    return `
+      <div class="label">Touch controls</div>
+      <div class="row">${pick('tc-auto', opts.touch === 'auto', 'Auto')}${pick('tc-on', opts.touch === 'on', 'On')}${pick('tc-off', opts.touch === 'off', 'Off')}</div>
+      ${t ? `
+      <div class="label">Steering</div>
+      <div class="row">${pick('ss-joystick', opts.steerStyle === 'joystick', 'Joystick')}${pick('ss-arrows', opts.steerStyle === 'arrows', 'Arrow buttons')}</div>
+      <p class="hint">Joystick: put your thumb down anywhere on the steering side, push sideways to steer, pull down to brake.</p>
+      <div class="label">Steer with</div>
+      <div class="row">${pick('hand-r', opts.hand !== 'l', 'Left thumb')}${pick('hand-l', opts.hand === 'l', 'Right thumb')}</div>
+      <div class="label">Button size</div>
+      <div class="row">${pick('bs-s', opts.btnSize === 's', 'Small')}${pick('bs-m', opts.btnSize === 'm', 'Medium')}${pick('bs-l', opts.btnSize === 'l', 'Large')}</div>
+      <div class="label">Buttons</div>
+      <div class="row">${pick('ba-faint', opts.btnAlpha === 'faint', 'See-through')}${pick('ba-normal', opts.btnAlpha === 'normal', 'Normal')}${pick('ba-solid', opts.btnAlpha === 'solid', 'Solid')}</div>
+      <div class="row"><button id="editLayout">Move buttons</button><button id="resetLayout">Reset positions</button></div>` : `
+      <div class="label">Keyboard</div>
+      <table class="binds"><tbody>${BIND_ACTIONS.map(([id, label]) => `<tr><td>${label}</td><td>${keysOf(id)}</td><td><button id="kb-${id}" class="${rebindAction === id ? 'listening' : ''}">${rebindAction === id ? 'Press a key…' : 'Change'}</button></td></tr>`).join('')}</tbody></table>
+      <div class="row"><button id="kbReset">Reset keys</button></div>
+      <p class="hint">${rebindAction ? 'Press the new key now, or Esc to cancel.' : '2-player split screen keeps its fixed keys.'}</p>`}
+      <div class="label">Graphics</div>
+      <div class="row">${pick('q-auto', opts.quality === 'auto', 'Auto')}${pick('q-high', opts.quality === 'high', 'High')}${pick('q-low', opts.quality === 'low', 'Low')}</div>
+      <p class="hint">High adds glow and a mirror floor. Auto uses Low on phones so the game runs smoothly.</p>
+      <div class="label">Audio</div>
+      <div class="row">${pick('snd', Sound.prefs.sound, `Sound ${Sound.prefs.sound ? 'on' : 'off'}`)}${pick('mus', Sound.prefs.music, `Music ${Sound.prefs.music ? 'on' : 'off'}`)}</div>`;
+  }
+  function bindOptions(rerender) {
+    const q = sel => card.querySelector(sel) || {};
+    const set = (k, v) => () => { opts[k] = v; saveOpts(); applyOpts(); rerender(); };
+    for (const v of ['auto', 'on', 'off']) q('#tc-' + v).onclick = set('touch', v);
+    for (const v of ['joystick', 'arrows']) q('#ss-' + v).onclick = set('steerStyle', v);
+    for (const v of ['auto', 'high', 'low']) q('#q-' + v).onclick = set('quality', v);
+    for (const v of ['s', 'm', 'l']) q('#bs-' + v).onclick = set('btnSize', v);
+    for (const v of ['faint', 'normal', 'solid']) q('#ba-' + v).onclick = set('btnAlpha', v);
+    q('#hand-r').onclick = set('hand', 'r'); q('#hand-l').onclick = set('hand', 'l');
+    q('#editLayout').onclick = () => startEditLayout(rerender);
+    q('#resetLayout').onclick = () => { opts.layout[opts.hand === 'l' ? 'l' : 'r'] = {}; saveOpts(); applyLayout(); rerender(); };
+    for (const [id] of BIND_ACTIONS) q('#kb-' + id).onclick = () => { rebindAction = rebindAction === id ? null : id; rebindDone = () => { rerender(); hints.innerHTML = keyHelp(true); }; rerender(); };
+    q('#kbReset').onclick = () => { opts.binds = null; rebindAction = null; saveOpts(); rerender(); hints.innerHTML = keyHelp(true); };
+    q('#snd').onclick = () => { Sound.init(); Sound.setSound(!Sound.prefs.sound); syncMute(); rerender(); };
+    q('#mus').onclick = () => { Sound.init(); Sound.setMusic(!Sound.prefs.music); rerender(); };
+  }
 
   let menuTab = 'play';
   const RULE_LABEL = { dm: 'Kill points', classic: 'Last rider standing' };
@@ -1673,19 +1768,8 @@ body.touch .card .keys { display: none; }
       <div class="row">${Object.entries(TRAILS).map(([k, v]) => pick('t-' + k, settings.trail === k, v.label)).join('')}</div>
       <p class="hint">${settings.trail === 'endless' ? 'Walls stay all match, so the arena keeps filling up.' : `Each wall keeps only its newest ${TRAILS[settings.trail].len} m; the oldest part fades away.`}</p>`;
 
-    // ----- Options tab
-    const optionsTab = `
-      <div class="label">Touch controls</div>
-      <div class="row">${pick('tc-auto', opts.touch === 'auto', 'Auto')}${pick('tc-on', opts.touch === 'on', 'On')}${pick('tc-off', opts.touch === 'off', 'Off')}</div>
-      <div class="label">Steering on touch</div>
-      <div class="row">${pick('ss-joystick', opts.steerStyle === 'joystick', 'Joystick')}${pick('ss-arrows', opts.steerStyle === 'arrows', 'Arrow buttons')}</div>
-      <p class="hint">Joystick: put your left thumb down anywhere on the left side, push sideways to steer, pull down to brake.</p>
-      <div class="label">Graphics</div>
-      <div class="row">${pick('q-auto', opts.quality === 'auto', 'Auto')}${pick('q-high', opts.quality === 'high', 'High')}${pick('q-low', opts.quality === 'low', 'Low')}</div>
-      <p class="hint">High adds glow and a mirror floor. Auto uses Low on phones so the game runs smoothly.</p>
-      <div class="label">Audio</div>
-      <div class="row">${pick('snd', Sound.prefs.sound, `Sound ${Sound.prefs.sound ? 'on' : 'off'}`)}${pick('mus', Sound.prefs.music, `Music ${Sound.prefs.music ? 'on' : 'off'}`)}</div>
-      <div class="label">Keyboard</div>
+    const optionsTab = optionsHtml() + `
+      <div class="label">Keyboard help</div>
       <div class="keys">${keyHelp()}</div>`;
 
     card.innerHTML = `
@@ -1725,12 +1809,7 @@ body.touch .card .keys { display: none; }
     Object.keys(TRAILS).forEach(k => q('#t-' + k).onclick = () => { settings.trail = k; showMenu(); });
     Object.keys(MAPS).forEach(k => q('#map-' + k).onclick = () => { settings.map = k; buildMap(); resetRound(); showMenu(); });
     Object.keys(STEER).forEach(k => q('#st-' + k).onclick = () => { settings.steer = k; showMenu(); });
-    // options
-    for (const v of ['auto', 'on', 'off']) q('#tc-' + v).onclick = () => { opts.touch = v; saveOpts(); applyOpts(); showMenu(); };
-    for (const v of ['joystick', 'arrows']) q('#ss-' + v).onclick = () => { opts.steerStyle = v; saveOpts(); applyOpts(); showMenu(); };
-    for (const v of ['auto', 'high', 'low']) q('#q-' + v).onclick = () => { opts.quality = v; saveOpts(); applyOpts(); showMenu(); };
-    q('#snd').onclick = () => { Sound.init(); Sound.setSound(!Sound.prefs.sound); syncMute(); showMenu(); };
-    q('#mus').onclick = () => { Sound.init(); Sound.setMusic(!Sound.prefs.music); showMenu(); };
+    bindOptions(showMenu);
     (card.querySelector('#start') || card.querySelector('#host') || card.querySelector('#leave') || card.querySelector('#tab-' + menuTab) || {}).focus?.();
     hints.innerHTML = keyHelp(true);
   }
@@ -1787,14 +1866,26 @@ body.touch .card .keys { display: none; }
     card.querySelector('#menu').onclick = showMenu;
   }
 
+  function pauseCard() {
+    card.className = 'card';
+    card.innerHTML = `<h2>Paused</h2><div class="row"><button class="go" id="res">Resume</button><button id="pset">Settings</button><button id="quit">Quit to menu</button></div>
+      <div class="keys">${keyHelp()}</div>`;
+    card.querySelector('#res').onclick = togglePause; card.querySelector('#res').focus();
+    card.querySelector('#pset').onclick = pauseSettings;
+    card.querySelector('#quit').onclick = showMenu;
+  }
+  function pauseSettings() {
+    overlay.hidden = false; card.className = 'card menu';
+    card.innerHTML = `<h2>Settings</h2><div class="tabbody">${optionsHtml()}</div><div class="row"><button class="go" id="pback">Back</button><button id="pres">Resume</button></div>`;
+    bindOptions(pauseSettings);
+    card.querySelector('#pback').onclick = pauseCard;
+    card.querySelector('#pres').onclick = togglePause;
+  }
   function togglePause() {
-    if (net.role === 'guest') return;
+    if (net.role === 'guest' || editing) return;
     if (state === 'play') {
-      state = 'paused'; overlay.hidden = false; card.className = 'card';
-      card.innerHTML = `<h2>Paused</h2><div class="row"><button class="go" id="res">Resume</button><button id="quit">Quit to menu</button></div>`;
-      card.querySelector('#res').onclick = togglePause; card.querySelector('#res').focus();
-      card.querySelector('#quit').onclick = showMenu;
-    } else if (state === 'paused') { state = 'play'; overlay.hidden = true; }
+      state = 'paused'; overlay.hidden = false; pauseCard();
+    } else if (state === 'paused') { state = 'play'; overlay.hidden = true; rebindAction = null; }
   }
 
   // ---------- input ----------
@@ -1805,54 +1896,77 @@ body.touch .card .keys { display: none; }
   const held = (code, down) => {
     const duo = settings.mode === 'duo', p1 = me(), p2 = duo ? riders[1] : me();
     if (!p1) return false;
-    const map = duo
-      ? { KeyA: [p1, 'keyL'], KeyD: [p1, 'keyR'], KeyW: [p1, 'keyU'], KeyS: [p1, 'keyD'],
-          ArrowLeft: [p2, 'keyL'], ArrowRight: [p2, 'keyR'], ArrowUp: [p2, 'keyU'], ArrowDown: [p2, 'keyD'],
-          ShiftLeft: [p1, 'boostKey'], Enter: [p2, 'boostKey'], ShiftRight: [p2, 'boostKey'], KeyX: [p1, 'brakeKey'], Backslash: [p2, 'brakeKey'] }
-      : { KeyA: [p1, 'keyL'], KeyD: [p1, 'keyR'], KeyW: [p1, 'keyU'], KeyS: [p1, 'keyD'],
-          ArrowLeft: [p1, 'keyL'], ArrowRight: [p1, 'keyR'], ArrowUp: [p1, 'keyU'], ArrowDown: [p1, 'keyD'], Space: [p1, 'boostKey'], KeyX: [p1, 'brakeKey'] };
-    const m = map[code]; if (!m) return false;
-    m[0][m[1]] = down; return true;
+    if (duo) {
+      const map = { KeyA: [p1, 'keyL'], KeyD: [p1, 'keyR'], KeyW: [p1, 'keyU'], KeyS: [p1, 'keyD'],
+        ArrowLeft: [p2, 'keyL'], ArrowRight: [p2, 'keyR'], ArrowUp: [p2, 'keyU'], ArrowDown: [p2, 'keyD'],
+        ShiftLeft: [p1, 'boostKey'], Enter: [p2, 'boostKey'], ShiftRight: [p2, 'boostKey'], KeyX: [p1, 'brakeKey'], Backslash: [p2, 'brakeKey'] };
+      const m = map[code]; if (!m) return false;
+      m[0][m[1]] = down; return true;
+    }
+    // jump keys double as "up" and brake keys as "down" in the Overhead camera
+    const field = { left: 'keyL', right: 'keyR', jump: 'keyU', brake: 'keyD', boost: 'boostKey' }[actionOf(code)];
+    if (!field) return false;
+    p1[field] = down; return true;
   };
 
+  let rebindAction = null, rebindDone = null;       // waiting for a key press to assign to an action
   addEventListener('keydown', e => {
     if (e.target && e.target.tagName === 'INPUT') return;      // typing a name or room code
-    if (e.code === 'KeyP' || e.code === 'Escape') { togglePause(); return; }
+    if (rebindAction) {
+      e.preventDefault(); e.stopPropagation();
+      if (e.code !== 'Escape') {
+        const b = binds();
+        for (const [a] of BIND_ACTIONS) b[a] = (b[a] || []).filter(c => c !== e.code);   // a key does one thing
+        b[rebindAction] = [e.code];
+        opts.binds = b; saveOpts();
+      }
+      rebindAction = null; if (rebindDone) rebindDone();
+      return;
+    }
+    const duo = settings.mode === 'duo', act = duo ? null : actionOf(e.code);
+    if (act === 'pause' || (duo && (e.code === 'KeyP' || e.code === 'Escape'))) { togglePause(); return; }
     if (e.code === 'Tab') { e.preventDefault(); showBoard(true); return; }
     if (e.code === 'KeyM') { Sound.setSound(!Sound.prefs.sound); syncMute(); return; }
-    if (state === 'play' && !e.repeat && ['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].includes(e.code)) {
-      const dir = e.code === 'ArrowRight' || e.code === 'KeyD' ? 1 : -1;
+    if (state === 'play' && !e.repeat && (duo ? ['ArrowLeft', 'ArrowRight', 'KeyA', 'KeyD'].includes(e.code) : act === 'left' || act === 'right')) {
+      const dir = duo ? (e.code === 'ArrowRight' || e.code === 'KeyD' ? 1 : -1) : (act === 'right' ? 1 : -1);
       if (settings.mode === 'watch') { cycleWatch(dir); return; }
-      const who = settings.mode === 'duo' ? (e.code === 'KeyA' || e.code === 'KeyD' ? me() : riders[1]) : me();
+      const who = duo ? (e.code === 'KeyA' || e.code === 'KeyD' ? me() : riders[1]) : me();
       if (who && !who.alive && settings.rules === 'dm') cycleSpec(who, dir);
     }
-    if (e.code === 'KeyC' || e.code === 'KeyV') { setCam(camIdx + 1); return; }
-    const num = /^Digit([1-6])$/.exec(e.code); if (num) { setCam(+num[1] - 1); return; }
+    if (act === 'camera' || (duo && (e.code === 'KeyC' || e.code === 'KeyV'))) { setCam(camIdx + 1); return; }
+    const num = /^Digit([1-6])$/.exec(e.code); if (num && !act) { setCam(+num[1] - 1); return; }
     if (held(e.code, true)) e.preventDefault();
     if (e.repeat) return;
-    const duo = settings.mode === 'duo', top = camMode() === 'top';
-    // up arrow / W jump in rider views; in Overhead they steer, so jump moves to J (Q / slash in 2-player)
-    if (e.code === 'ArrowUp' && !top) jump(duo ? riders[1] : me());
+    const top = camMode() === 'top';
+    if (!duo) {
+      // in Overhead the arrow / W keys steer, so only other jump keys (like J) jump there
+      if (act === 'jump' && (!top || !['ArrowUp', 'KeyW'].includes(e.code))) jump(me());
+      if (act === 'shuntL') shunt(me(), -1);
+      if (act === 'shuntR') shunt(me(), 1);
+      if (act === 'power') usePowerKey(me());
+      if (act) e.preventDefault();
+      return;
+    }
+    // 2-player split screen: fixed keys
+    if (e.code === 'ArrowUp' && !top) jump(riders[1]);
     if (e.code === 'KeyW' && !top) jump(me());
-    if ((!duo && e.code === 'KeyJ') || (duo && e.code === 'KeyR')) jump(me());
-    // shunt: Q / E (P2: comma / period)
+    if (e.code === 'KeyR') jump(me());
     if (e.code === 'KeyQ') shunt(me(), -1);
     if (e.code === 'KeyE') shunt(me(), 1);
-    // fire power-up: F (P2: ; or numpad 0)
     if (e.code === 'KeyF') usePowerKey(me());
-    if (duo && (e.code === 'Semicolon' || e.code === 'Numpad0')) usePowerKey(riders[1]);
-    if (duo && e.code === 'Comma') shunt(riders[1], -1);
-    if (duo && e.code === 'Period') shunt(riders[1], 1);
-    if (duo && e.code === 'Slash') { jump(riders[1]); e.preventDefault(); }
+    if (e.code === 'Semicolon' || e.code === 'Numpad0') usePowerKey(riders[1]);
+    if (e.code === 'Comma') shunt(riders[1], -1);
+    if (e.code === 'Period') shunt(riders[1], 1);
+    if (e.code === 'Slash') { jump(riders[1]); e.preventDefault(); }
   });
   addEventListener('keyup', e => {
     if (e.code === 'Tab') showBoard(false);
     held(e.code, false);
     if (!riders.length) return;
     const duo = settings.mode === 'duo';
-    if (e.code === 'ArrowUp') jumpUp(duo ? riders[1] : me());
-    if (e.code === 'KeyW' || e.code === 'KeyJ' || e.code === 'KeyR') jumpUp(me());
-    if (duo && e.code === 'Slash') jumpUp(riders[1]);
+    if (!duo) { if (actionOf(e.code) === 'jump') jumpUp(me()); return; }
+    if (e.code === 'ArrowUp' || e.code === 'Slash') jumpUp(riders[1]);
+    if (e.code === 'KeyW' || e.code === 'KeyR') jumpUp(me());
   });
   addEventListener('blur', () => riders.forEach(r => { r.keyL = r.keyR = r.keyU = r.keyD = r.boostKey = r.brakeKey = false; }));
 
@@ -1862,7 +1976,9 @@ body.touch .card .keys { display: none; }
   const joyzone = document.getElementById('joyzone'), joybase = document.getElementById('joybase'), joyknob = document.getElementById('joyknob');
   const JOY_R = 52;
   let joyId = null, joyCx = 0, joyCy = 0;
+  const tZoom = () => BTN_ZOOM[opts.btnSize] || 1;
   function joySet(dx, dy) {
+    dx /= tZoom(); dy /= tZoom();                          // screen pixels -> button-layer pixels
     const m = Math.hypot(dx, dy), k = m > JOY_R ? JOY_R / m : 1;
     dx *= k; dy *= k;
     joyknob.style.transform = `translate(${dx}px, ${dy}px)`;
@@ -1873,7 +1989,7 @@ body.touch .card .keys { display: none; }
     r.touchDirX = strong ? jx : 0; r.touchDirZ = strong ? jy : 0;
     r.touchBrake = jy > .65 && Math.abs(jx) < .6;
   }
-  function joyReset() { joyId = null; joybase.classList.remove('active'); joybase.style.left = joybase.style.top = ''; joySet(0, 0); }
+  function joyReset() { joyId = null; joybase.classList.remove('active'); joybase.style.left = joybase.style.top = joybase.style.right = ''; applyLayout(); joySet(0, 0); }
   joyzone.addEventListener('pointerdown', e => {
     if (joyId !== null) return;
     e.preventDefault(); Sound.init();
@@ -1881,7 +1997,8 @@ body.touch .card .keys { display: none; }
     const z = touchEl.getBoundingClientRect();
     joyCx = e.clientX; joyCy = e.clientY;
     joybase.classList.add('active');
-    joybase.style.left = (e.clientX - z.left - 60) + 'px'; joybase.style.top = (e.clientY - z.top - 60) + 'px';
+    joybase.style.transform = ''; joybase.style.right = 'auto';
+    joybase.style.left = ((e.clientX - z.left) / tZoom() - 60) + 'px'; joybase.style.top = ((e.clientY - z.top) / tZoom() - 60) + 'px';
     joySet(0, 0);
   });
   joyzone.addEventListener('pointermove', e => { if (e.pointerId === joyId) joySet(e.clientX - joyCx, e.clientY - joyCy); });
@@ -1889,7 +2006,7 @@ body.touch .card .keys { display: none; }
 
   function holdBtn(id, down, up) {
     const b = document.getElementById(id);
-    b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) { /* fine */ } b.classList.add('on'); Sound.init(); down(); });
+    b.addEventListener('pointerdown', e => { if (editing) return; e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) { /* fine */ } b.classList.add('on'); Sound.init(); down(); });
     const release = () => { if (!b.classList.contains('on')) return; b.classList.remove('on'); if (up) up(); };
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, release);
     b.addEventListener('contextmenu', e => e.preventDefault());
@@ -1915,6 +2032,44 @@ body.touch .card .keys { display: none; }
     tJump.classList.toggle('cd', gt < r.jumpReadyAt);
     const shCd = gt < r.shuntReadyAt; tShL.classList.toggle('cd', shCd); tShR.classList.toggle('cd', shCd);
   }
+
+  // ----- button layout editor: drag any button; positions are saved on this device
+  const LAYOUT_IDS = ['tJump', 'tBoost', 'tPower', 'tBrake', 'tShL', 'tShR', 'tCam', 'tPause', 'tl', 'tr', 'joybase'];
+  let editing = false, editBack = null;
+  const myLayout = () => opts.layout[opts.hand === 'l' ? 'l' : 'r'] || (opts.layout[opts.hand === 'l' ? 'l' : 'r'] = {});
+  function applyLayout() {
+    const L = myLayout();
+    for (const id of LAYOUT_IDS) {
+      const el = document.getElementById(id); if (!el || el.classList.contains('active')) continue;
+      const o = L[id]; el.style.transform = o ? `translate(${o.dx}px, ${o.dy}px)` : '';
+    }
+  }
+  function startEditLayout(back) {
+    editing = true; editBack = back;
+    overlay.hidden = true; document.getElementById('editbar').hidden = false;
+    document.body.classList.add('editing');
+  }
+  function stopEditLayout() {
+    editing = false; document.body.classList.remove('editing'); document.getElementById('editbar').hidden = true;
+    saveOpts(); if (editBack) editBack();
+  }
+  document.getElementById('edDone').addEventListener('click', stopEditLayout);
+  document.getElementById('edReset').addEventListener('click', () => { opts.layout[opts.hand === 'l' ? 'l' : 'r'] = {}; applyLayout(); saveOpts(); });
+  let drag = null;
+  touchEl.addEventListener('pointerdown', e => {
+    if (!editing) return;
+    const el = e.target.closest('.tb, #joybase'); if (!el) return;
+    e.preventDefault(); e.stopPropagation();
+    const o = myLayout()[el.id] || { dx: 0, dy: 0 };
+    drag = { el, id: e.pointerId, sx: e.clientX, sy: e.clientY, bx: o.dx, by: o.dy };
+    try { el.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
+  }, true);
+  touchEl.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = Math.round(drag.bx + (e.clientX - drag.sx) / tZoom()), dy = Math.round(drag.by + (e.clientY - drag.sy) / tZoom());
+    myLayout()[drag.el.id] = { dx, dy }; drag.el.style.transform = `translate(${dx}px, ${dy}px)`;
+  }, true);
+  for (const ev of ['pointerup', 'pointercancel']) touchEl.addEventListener(ev, e => { if (drag && e.pointerId === drag.id) { drag = null; saveOpts(); } }, true);
 
   // turning a phone upright mid-match pauses the game (the rotate prompt covers the screen)
   matchMedia('(orientation: portrait)').addEventListener('change', e => { if (e.matches && touchOn() && state === 'play' && net.role !== 'guest') togglePause(); });
