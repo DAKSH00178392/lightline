@@ -42,5 +42,6 @@ if [ "$OUT" = "site" ]; then
   sed 's|^OUT="${OUT:-site}"|OUT="${OUT:-..}"|' build-site.sh > site/source/build-site.sh
   sed "s|^OUT = os.path.join(here, 'site')|OUT = os.path.join(here, '..')|" make-icons.py > site/source/make-icons.py
   cp logo.jpg site/source/
+  sed 's|^OUT="${OUT:-site}"|OUT="${OUT:-..}"|' build-itch.sh > site/source/build-itch.sh
 fi
 echo "built $OUT/index.html ($(wc -c < "$OUT/index.html") bytes) and $OUT/sw.js"

@@ -163,6 +163,9 @@ table.sb td.score { font: 700 1rem var(--display); }
 }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 20px 24px; max-width: 460px; width: 100%; display: flex; flex-direction: column; gap: 12px; text-align: center; backdrop-filter: blur(6px); margin: auto; }
 .card h2 { font-family: var(--display); font-size: 1.9rem; letter-spacing: .12em; text-transform: uppercase; margin: 0; text-wrap: balance; }
+.card h2 .beta { font-size: .7rem; letter-spacing: .1em; vertical-align: super; color: var(--p2); border: 1px solid var(--p2); border-radius: 3px; padding: 1px 5px; margin-left: 4px; }
+.ver { font-size: .72rem; color: var(--dim); margin: 0; }
+.ver a { color: var(--p2); }
 .card p { margin: 0; color: var(--dim); font-size: .82rem; line-height: 1.5; }
 .card.count { background: transparent; border: 0; backdrop-filter: none; }
 .card.count h2 { font-size: 5rem; text-shadow: 0 0 24px var(--p1); }
@@ -411,6 +414,14 @@ body.touch .card .keys { display: none; }
   let riders = [], state = 'menu', gt = 0, physAcc = 0, lastT = performance.now(), clock = 0;
   let camIdx = 0, roundMsg = '';
   const camMode = () => CAMS[camIdx].id;
+  // Where the game runs. On itch.io it sits in a frame on itch's own servers, so invite and phone-controller
+  // links point at the main website instead (rooms are the same everywhere).
+  const VERSION = '0.9 beta';
+  const HOME_URL = 'https://daksh00178392.github.io/lightline/';
+  const ON_ITCH = /(^|\.)(itch\.zone|itch\.io|hwcdn\.net)$/.test(location.hostname);
+  const ITCH_URL = '';                                   // the game's itch.io page, once it exists (for the feedback link)
+  const ITCH_PAGE = ITCH_URL || (() => { try { const u = new URL(document.referrer); return /(^|\.)itch\.io$/.test(u.hostname) ? u.origin + u.pathname : ''; } catch (e) { return ''; } })();
+  const shareBase = () => ON_ITCH ? HOME_URL : location.href.split('#')[0];
   const PAD_HASH = /^#pad-([A-Za-z0-9]{4})(?:-([12]))?$/.exec(location.hash) || [];
   const PAD_MODE = (PAD_HASH[1] || '').toUpperCase() || null, PAD_SLOT = +(PAD_HASH[2] || 0);   // this phone is a controller for a PC (slot 1/2 = split-screen player)
   let meIdx = 0;                                        // which rider this browser controls (a friend online gets another slot)
@@ -2441,7 +2452,7 @@ body.touch .card .keys { display: none; }
     const ctrl = `
       ${PAD_MODE ? '' : `<div class="opt${padLink.status === 'open' ? ' wide' : ''}"><div class="label">Phone as controller</div>
       <div id="padPanel" class="tabbody">${
-        !padLink.status ? `<p class="hint">Use your phone as the gamepad for this computer${settings.mode === 'duo' ? '. In split screen, each player can connect their own phone' : ''}. Works on the website, not inside Claude.</p><div class="row"><button id="padStart">Connect ${settings.mode === 'duo' ? 'phones' : 'a phone'}</button></div>`
+        !padLink.status ? `<p class="hint">Use your phone as the gamepad for this computer${settings.mode === 'duo' ? '. In split screen, each player can connect their own phone' : ''}.</p><div class="row"><button id="padStart">Connect ${settings.mode === 'duo' ? 'phones' : 'a phone'}</button></div>`
         : padLink.status === 'opening' ? '<p class="hint">Getting a code…</p>'
         : padLink.status === 'open' ? `<div class="padqrs">${padSlots().map(slot => {
             const conn = padLink.conns[slot], who = padTarget(slot);
@@ -2610,9 +2621,10 @@ body.touch .card .keys { display: none; }
     const optionsTab = optionsHtml();
 
     card.innerHTML = `
-      <h2>Lightline</h2>
+      <h2>Lightline <span class="beta" title="Version ${VERSION}">Beta</span></h2>
       <div class="tabs" role="tablist">${tab('play', 'Play')}${tab('match', 'Match')}${tab('options', 'Settings')}</div>
-      <div class="tabbody" role="tabpanel">${menuTab === 'play' ? playTab : menuTab === 'match' ? matchTab : optionsTab}</div>`;
+      <div class="tabbody" role="tabpanel">${menuTab === 'play' ? playTab : menuTab === 'match' ? matchTab : optionsTab}</div>
+      <p class="ver">Version ${VERSION}${ITCH_PAGE ? ` · <a href="${ITCH_PAGE}" target="_blank" rel="noopener">Send feedback or report a bug</a>` : ''}</p>`;
 
     const q = sel => card.querySelector(sel) || {};
     const leaveOnline = () => { if (net.role) netReset(); };
@@ -3140,7 +3152,7 @@ body.touch .card .keys { display: none; }
   const padLink = { peer: null, conns: {}, code: '', status: '', qr: {} };
   const padSlots = () => settings.mode === 'duo' ? [1, 2] : [0];
   const padTarget = slot => slot === 1 ? riders[0] : slot === 2 ? riders[1] : settings.mode === 'duo' ? riders[1] : me();
-  const padUrl = slot => location.href.split('#')[0] + '#pad-' + padLink.code + (slot ? '-' + slot : '');
+  const padUrl = slot => shareBase() + '#pad-' + padLink.code + (slot ? '-' + slot : '');
   const padConnCount = () => Object.values(padLink.conns).filter(c => c && c.open).length;
   let optRerender = null;
   const padRerender = () => { if (!overlay.hidden && card.querySelector('#padPanel') && optRerender) optRerender(); };
@@ -3373,7 +3385,7 @@ body.touch .card .keys { display: none; }
   let joinCode = '';
   const cleanName = t => (t || '').replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 12);
   let playerName = (() => { try { return cleanName(localStorage.getItem('lightline-name')); } catch (e) { return ''; } })();
-  const inviteLink = () => location.href.split('#')[0] + '#' + net.code;
+  const inviteLink = () => shareBase() + '#' + net.code;
 
   // sounds and callouts: play here if they are for this player, and pass them on to friends when hosting
   function play(name, x, z, forId) {
