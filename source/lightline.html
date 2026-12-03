@@ -86,6 +86,28 @@ h1 span { color: var(--p1); }
 @media (prefers-reduced-motion: reduce) { #callout.pop { animation: none; } }
 .roomcode { font: 700 2.6rem var(--display); letter-spacing: .3em; color: var(--p1); text-shadow: 0 0 16px rgba(255, 63, 164, .5); }
 .players { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.plist { display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.prow { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; font-size: .85rem; }
+.prow.me { border-color: var(--p1); }
+.prow.empty { color: var(--dim); border-style: dashed; justify-content: center; font-size: .75rem; }
+.pdot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.pn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tagh, .tagr, .tagw, .tagv { font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; border-radius: 3px; padding: 2px 6px; }
+.tagh { color: var(--p1); border: 1px solid var(--p1); }
+.tagr { color: #9ff7d8; border: 1px solid #9ff7d8; }
+.tagw { color: var(--dim); border: 1px solid var(--line); }
+.tagv { color: var(--dim); }
+.prow .kick { padding: 3px 8px; font-size: .7rem; }
+.rooms { display: flex; flex-direction: column; gap: 4px; }
+.roomrow { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; text-align: left; }
+.roomrow .rn { font-weight: 700; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roomrow .rm { flex: 1; min-width: 0; font-size: .75rem; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat { height: 96px; overflow-y: auto; text-align: left; border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; font-size: .8rem; display: flex; flex-direction: column; gap: 2px; }
+.chat .sys { color: var(--dim); font-style: italic; }
+.chat b { color: var(--p1); margin-right: 4px; }
+.lobbyhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.lobbyhead .roomcode { font-size: 2rem; }
+button:disabled { opacity: .45; cursor: default; }
 .players span { border: 1px solid var(--line); border-radius: 4px; padding: 4px 9px; font-size: .78rem; }
 .card input { font: 500 .9rem var(--mono); color: var(--fg); background: rgba(5, 6, 12, .6); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; min-width: 0; }
 .card input:focus-visible { outline: 2px solid var(--p4); outline-offset: 1px; }
@@ -337,6 +359,7 @@ body.touch .card .keys { display: none; }
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/BufferGeometryUtils.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>
 (() => {
@@ -2484,10 +2507,13 @@ body.touch .card .keys { display: none; }
 
   let menuTab = 'play';
   const RULE_LABEL = { dm: 'Kill points', classic: 'Last rider standing' };
+  let chatDraft = '';
+  let chatFocus = false;
   function showMenu() {
+    chatFocus = document.activeElement && document.activeElement.id === 'chatin';
     const wasState = state;
     state = 'menu'; overlay.hidden = false; mini.hidden = true; speedo.hidden = true; hideHud();
-    if (net.role === 'host' && wasState !== 'menu') netSendAll({ t: 'lobby' });
+    if (net.role === 'host' && wasState !== 'menu') { for (const c of net.conns) c.ready = false; netSendAll({ t: 'lobby' }); }
     card.className = 'card menu';
     const dm = settings.rules === 'dm', online = settings.mode === 'online', guest = net.role === 'guest';
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -2497,28 +2523,54 @@ body.touch .card .keys { display: none; }
 
     // ----- Play tab
     let onlinePanel = '';
+    const chatBox = `
+      <div class="label">Chat</div>
+      <div class="chat" id="chatlog" aria-live="polite">${chatHtml()}</div>
+      <div class="row"><input id="chatin" maxlength="80" placeholder="Say something" aria-label="Chat message" style="flex:1;min-width:0" value="${esc(chatDraft)}"><button id="chatsend">Send</button></div>`;
+    const plist = (rows, mine, canKick) => `<div class="plist">${rows.map(p => `<div class="prow${p.s === mine ? ' me' : ''}">
+        <span class="pdot" style="background:${COLORS[p.s] || '#888'}"></span><span class="pn">${esc(p.n)}${p.s === mine ? ' (you)' : ''}</span>
+        ${p.h ? '<span class="tagh">Host</span>' : `<span class="${p.r ? 'tagr' : 'tagw'}">${p.r ? 'Ready' : 'Not ready'}</span>`}
+        ${p.v === 'relay' ? '<span class="tagv" title="Connected through the relay server">relay</span>' : ''}
+        ${canKick && !p.h ? `<button class="kick" id="kick-${p.s}" aria-label="Remove ${esc(p.n)}">Kick</button>` : ''}</div>`).join('')}
+        ${rows.length < 4 ? `<div class="prow empty">${4 - rows.length} empty place${rows.length === 3 ? '' : 's'}: bots fill ${rows.length === 3 ? 'it' : 'them'}</div>` : ''}</div>`;
     if (online) {
       if (!net.role) onlinePanel = `
       <div class="label">Your name</div>
       <div class="row"><input id="nm" maxlength="12" placeholder="Player" value="${esc(playerName)}" aria-label="Your name"></div>
-      <div class="row"><button class="go" id="host">Host a game</button></div>
-      <div class="label">Or join a friend's game</div>
+      <div class="row"><button class="go" id="quick">Quick match</button><button id="host">Host a room</button></div>
+      <div class="row">${pick('vis-pub', net.pub, 'Public room')}${pick('vis-priv', !net.pub, 'Private room')}</div>
+      <p class="hint">${net.pub ? 'Public: anyone can see and join your room from Open rooms.' : 'Private: only people with your code or invite link can join.'}</p>
+      <div class="label">Open rooms</div>
+      <div class="rooms" id="roomlist">${roomListHtml()}</div>
+      <div class="label">Join with a code</div>
       <div class="row"><input id="jc" maxlength="4" placeholder="CODE" value="${esc(joinCode)}" aria-label="Room code" class="codein"><button id="join">Join</button></div>
       ${statusLine}`;
-      else if (net.role === 'host') onlinePanel = `
-      <div class="label">Room code</div>
-      <div class="roomcode">${net.status === 'open' ? net.code : '····'}</div>
-      ${net.status === 'open' ? `<p>Friends open this game, choose <b>Online</b> and join with this code, or tap your invite link.</p>
-      <div class="row"><input id="inv" readonly value="${esc(inviteLink())}" aria-label="Invite link" style="flex:1;min-width:0"><button id="copy">Copy link</button></div>` : '<p>Opening a room…</p>'}
+      else if (net.role === 'host') {
+        const rs = roomState(), ready = net.conns.filter(c => c.ready).length;
+        onlinePanel = net.status !== 'open' ? `<div class="label">Room code</div><div class="roomcode">····</div><p>Opening a room…</p>${statusLine}<div class="row"><button id="close">Cancel</button></div>` : `
+      <div class="lobbyhead"><div><div class="label">Room code</div><div class="roomcode">${net.code}</div></div>
+        <div class="row">${pick('vis-pub', net.pub, 'Public')}${pick('vis-priv', !net.pub, 'Private')}</div></div>
+      <p class="hint">${net.pub ? 'Anyone can find this room in Open rooms.' : 'Private: share the code or the invite link.'}</p>
+      <div class="row"><input id="inv" readonly value="${esc(inviteLink())}" aria-label="Invite link" style="flex:1;min-width:0"><button id="copy">Copy link</button></div>
       ${statusLine}
-      <div class="label">Players ${net.conns.length + 1} of 4 · bots fill empty places</div>
-      <div class="players"><span>${esc(playerName || 'Host')} (you, host)</span>${net.conns.map(c => `<span>${esc(c.name)}</span>`).join('')}</div>
+      <div class="label">Players ${rs.p.length} of 4${net.conns.length ? ` · ${ready} of ${net.conns.length} ready` : ''}</div>
+      ${plist(rs.p, 0, true)}
+      ${chatBox}
       <div class="row"><button id="close">Close room</button></div>`;
-      else onlinePanel = `
-      <div class="label">Room ${esc(net.code)}</div>
-      ${net.status === 'joined' ? `<p>You joined as <b>${esc(playerName || 'Player')}</b>. Waiting for the host to start. The host picks the map and rules.</p>` : `<p>Connecting to room ${esc(net.code)}…</p>`}
+      } else {
+        const rm = net.room, joined = net.status === 'joined';
+        const set = rm && rm.set;
+        onlinePanel = `
+      <div class="label">Room ${esc(net.code)}${rm && rm.p && rm.p[0] ? ` · host ${esc(rm.p[0].n)}` : ''}</div>
+      ${!joined ? `<p>${net.status === 'relay' ? 'No direct link yet. Connecting through the relay server…' : `Connecting to room ${esc(net.code)}…`}</p>` : ''}
       ${statusLine}
+      ${joined && rm ? `${plist(rm.p || [], meIdx, false)}
+      ${set && MAPS[set.map] ? `<p class="summary">${RULE_LABEL[set.rules] || ''}${set.rules === 'dm' ? ` · first to ${set.target}` : ''} · ${MAPS[set.map].label} (${(ARENAS[set.size] || ARENAS.m).label.toLowerCase()}) · ${set.level} bots</p>` : ''}
+      <div class="row"><button class="go${net.ready ? ' on' : ''}" id="ready" aria-pressed="${net.ready}">${net.ready ? 'Ready ✓' : 'Ready up'}</button></div>
+      <p class="hint">${net.ready ? 'Waiting for the host to start the match.' : 'Press Ready so the host knows you are set. The host starts the match.'}</p>
+      ${chatBox}` : joined ? '<p>Joined. Loading the lobby…</p>' : ''}
       <div class="row"><button id="leave">Leave room</button></div>`;
+      }
     }
     const modes = [
       ['solo', 'Solo', 'You against 3 bots'],
@@ -2532,7 +2584,7 @@ body.touch .card .keys { display: none; }
       <div class="modes">${modes.map(([id, t, d]) => `<button id="m-${id}" class="${settings.mode === id ? 'on' : ''}" aria-pressed="${settings.mode === id}">${t}<small>${d}</small></button>`).join('')}</div>
       ${onlinePanel}
       ${summary}
-      ${canStart ? '<button class="go" id="start">Start match</button>' : ''}
+      ${canStart ? `<button class="go" id="start">Start match${net.role === 'host' && net.conns.length ? ` (${net.conns.filter(c => c.ready).length}/${net.conns.length} ready)` : ''}</button>` : ''}
       ${installPrompt ? '<button id="install">Install app</button><p class="hint">Adds Lightline to your home screen. It opens full screen in landscape.</p>' : ''}`;
 
     // ----- Match tab
@@ -2567,12 +2619,28 @@ body.touch .card .keys { display: none; }
     for (const t of ['play', 'match', 'options']) q('#tab-' + t).onclick = () => { menuTab = t; showMenu(); };
     q('#toMatch').onclick = () => { menuTab = 'match'; showMenu(); };
     // play
-    for (const [id] of modes) q('#m-' + id).onclick = () => { if (id !== 'online') leaveOnline(); const was = settings.mode; settings.mode = id; if (padLink.status === 'open' && (was === 'duo') !== (id === 'duo')) makePadQrs(); showMenu(); };
+    for (const [id] of modes) q('#m-' + id).onclick = () => { if (id !== 'online') { leaveOnline(); watchRooms(false); } const was = settings.mode; settings.mode = id; if (padLink.status === 'open' && (was === 'duo') !== (id === 'duo')) makePadQrs(); showMenu(); };
     const nm = card.querySelector('#nm'), jc = card.querySelector('#jc');
     if (nm) nm.oninput = () => { playerName = cleanName(nm.value); try { localStorage.setItem('lightline-name', playerName); } catch (e) { /* storage blocked */ } };
     if (jc) { jc.oninput = () => { joinCode = jc.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); }; jc.onkeydown = e => { if (e.key === 'Enter') { e.stopPropagation(); joinGame(joinCode); } }; }
     q('#host').onclick = () => hostGame();
+    q('#quick').onclick = () => { goLandscape(); quickMatch(); };
     q('#join').onclick = () => { goLandscape(); joinGame(joinCode); };
+    q('#vis-pub').onclick = () => { net.pub = true; syncRoom(); showMenu(); };
+    q('#vis-priv').onclick = () => { net.pub = false; syncRoom(); showMenu(); };
+    q('#ready').onclick = () => { if (net.conn && net.conn.open) { net.ready = !net.ready; net.conn.send({ t: 'ready', v: net.ready }); showMenu(); } };
+    for (const c of net.conns) q('#kick-' + c.slot).onclick = () => kickGuest(c.slot);
+    const ci = card.querySelector('#chatin');
+    if (ci) {
+      const send = () => { sendChat(ci.value); chatDraft = ''; ci.value = ''; ci.focus(); };
+      ci.oninput = () => { chatDraft = ci.value; };
+      ci.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') send(); };
+      q('#chatsend').onclick = send;
+      if (chatFocus) { ci.focus(); ci.setSelectionRange(ci.value.length, ci.value.length); }
+      const log = card.querySelector('#chatlog'); if (log) log.scrollTop = log.scrollHeight;
+    }
+    bindRoomList();
+    watchRooms(online && !net.role);
     q('#close').onclick = () => { netReset(); showMenu(); };
     q('#leave').onclick = () => { netReset(); showMenu(); };
     q('#copy').onclick = () => {
@@ -2596,6 +2664,7 @@ body.touch .card .keys { display: none; }
     Object.keys(ARENAS).forEach(k => q('#sz-' + k).onclick = () => { settings.size = k; buildMap(); resetRound(); showMenu(); });
     Object.keys(STEER).forEach(k => q('#st-' + k).onclick = () => { settings.steer = k; showMenu(); });
     bindOptions(showMenu);
+    syncRoom();
     (card.querySelector('#start') || card.querySelector('#host') || card.querySelector('#leave') || card.querySelector('#tab-' + menuTab) || {}).focus?.();
     hints.innerHTML = keyHelp(true);
   }
@@ -2861,6 +2930,210 @@ body.touch .card .keys { display: none; }
     }
   }
 
+  // ---------- connections: a direct link first, a relay server as backup ----------
+  // Two browsers first try to link directly (WebRTC via PeerJS). That fails on many networks (mobile data,
+  // routers that hide devices), so if no direct link opens within a few seconds, all messages go through a
+  // public relay server instead (MQTT over a secure WebSocket). The rest of the game only sees a "conn"
+  // with send / on('open' | 'data' | 'close') / close, whichever way it travels.
+  const RELAY_BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
+  const RELAY_ROOT = 'lightline/v1/';
+  const DIRECT_WAIT = 4000, PROTO = 1;
+  const randId = () => Math.random().toString(36).slice(2, 10);
+  class LinkConn {
+    constructor(meta, via) { this.h = {}; this.open = false; this.closed = false; this.metadata = meta || {}; this.via = via || ''; this._send = null; this._close = null; }
+    on(e, f) { (this.h[e] = this.h[e] || []).push(f); return this; }
+    emit(e, a) { for (const f of this.h[e] || []) { try { f(a); } catch (err) { console.error(err); } } }
+    send(d) { if (this.open && this._send) this._send(d); }
+    close() { if (this.closed) return; this.open = false; this.closed = true; try { this._close && this._close(); } catch (e) { /* gone */ } }
+    lost() { if (this.closed) return; this.open = false; this.closed = true; this.emit('close'); }
+  }
+  const relayQos = d => d && (d.t === 'snap' || d.t === 'in') ? 0 : 1;
+  function relayPub(c, topic, obj, d, retain) { try { c.publish(topic, JSON.stringify(obj), { qos: relayQos(d), retain: !!retain }); } catch (e) { /* closed */ } }
+  // connect to the first relay server that answers
+  function relayConnect(onReady, onFail, o = {}) {
+    if (typeof mqtt === 'undefined') { onFail('nolib'); return; }
+    let i = 0, gaveUp = false;
+    const next = () => {
+      if (gaveUp) return;
+      if (i >= RELAY_BROKERS.length) { onFail('unreachable'); return; }
+      const c = mqtt.connect(RELAY_BROKERS[i++], { connectTimeout: 6000, reconnectPeriod: 0, keepalive: 20, clean: true, will: o.will });
+      let ok = false, bad = false;
+      const fail = () => { if (ok || bad) return; bad = true; try { c.end(true); } catch (e) { /* closed */ } next(); };
+      c.on('connect', () => { if (ok || bad) return; ok = true; c.options.reconnectPeriod = 2000; onReady(c); });
+      c.on('error', fail); c.on('close', fail);
+    };
+    next();
+    return { cancel() { gaveUp = true; } };
+  }
+
+  // the side that waits (game host, or the PC for a phone controller)
+  function listenRoom(name, onConn, onStatus, o = {}) {
+    const T = RELAY_ROOT + 'r/' + name + '/';
+    const h = { name, peer: null, mq: null, relay: {}, closed: false, ready: false, peerFailed: false, relayFailed: false };
+    const ready = () => { if (!h.ready && !h.closed) { h.ready = true; onStatus('open'); } };
+    const failBoth = why => { if (!h.closed && !h.ready && h.peerFailed && h.relayFailed) onStatus('error', why); };
+    if (typeof Peer !== 'undefined') {
+      const peer = h.peer = new Peer(ROOM_PREFIX + name);
+      peer.on('open', ready);
+      peer.on('error', err => {
+        if (h.closed || h.peer !== peer) return;
+        if (err.type === 'unavailable-id') { onStatus('taken'); return; }
+        if (err.type === 'peer-unavailable') return;
+        h.peerFailed = true; failBoth(err);
+      });
+      peer.on('connection', conn => { conn.via = 'direct'; onConn(conn); });
+    } else h.peerFailed = true;
+    relayConnect(c => {
+      if (h.closed) { c.end(true); return; }
+      h.mq = c;
+      c.subscribe(T + 'h', { qos: 1 }, () => ready());
+      c.on('message', (topic, buf) => {
+        if (topic !== T + 'h') return;
+        let m; try { m = JSON.parse(buf.toString()); } catch (e) { return; }
+        const g = String((m && m.g) || '').replace(/[^a-z0-9]/g, '').slice(0, 16); if (!g) return;
+        let conn = h.relay[g];
+        if (m.t === '_j') {
+          if (conn) return;
+          conn = h.relay[g] = new LinkConn(m.m, 'relay');
+          conn._send = d => relayPub(c, T + 'g/' + g, { d }, d);
+          conn._close = () => { relayPub(c, T + 'g/' + g, { t: '_b' }); delete h.relay[g]; };
+          onConn(conn);
+          relayPub(c, T + 'g/' + g, { t: '_a' });
+          setTimeout(() => { if (!conn.closed) { conn.open = true; conn.emit('open'); } }, 0);
+        } else if (!conn) return;
+        else if (m.t === '_b') { delete h.relay[g]; conn.lost(); }
+        else if ('d' in m) conn.emit('data', m.d);
+      });
+    }, why => { h.relayFailed = true; failBoth(why); }, { will: o.will });
+    h.broadcast = d => { if (h.mq) relayPub(h.mq, T + 'all', { d }, d); };
+    h.advertise = info => { if (h.mq) try { h.mq.publish(RELAY_ROOT + 'lobby/' + name, info ? JSON.stringify(info) : '', { qos: 1, retain: true }); } catch (e) { /* closed */ } };
+    h.destroy = () => {
+      if (h.closed) return;
+      for (const conn of Object.values(h.relay)) conn.close();
+      h.closed = true;
+      try { if (h.peer) h.peer.destroy(); } catch (e) { /* closed */ }
+      if (h.mq) { const c = h.mq; if (o.will) try { c.publish(o.will.topic, '', { qos: 1, retain: true }); } catch (e) { /* closed */ } setTimeout(() => { try { c.end(true); } catch (e) { /* closed */ } }, 300); }
+    };
+    return h;
+  }
+
+  // the side that joins (game guest, or the phone): direct first, then the relay
+  function dialRoom(name, meta, onStatus) {
+    const T = RELAY_ROOT + 'r/' + name + '/', gid = randId();
+    const w = new LinkConn(meta, '');
+    let peer = null, mq = null, settled = false, relayStarted = false, directFailed = false, relayFailed = false, nf = null;
+    const settle = (via, send, close) => {
+      if (settled || w.closed) return false;
+      settled = true; clearTimeout(timer); clearTimeout(nf);
+      w.via = via; w._send = send; w._close = close; w.open = true; w.emit('open'); return true;
+    };
+    const fail = why => { if (settled || w.closed) return; settled = true; w.closed = true; clearTimeout(timer); clearTimeout(nf); cleanup(); w.emit('fail', why); };
+    const cleanup = () => { try { if (peer) peer.destroy(); } catch (e) { /* closed */ } try { if (mq) mq.end(true); } catch (e) { /* closed */ } peer = mq = null; };
+    if (typeof Peer !== 'undefined') {
+      peer = new Peer();
+      peer.on('open', () => {
+        if (!peer) return;
+        const pc = peer.connect(ROOM_PREFIX + name, { reliable: true, metadata: meta });
+        pc.on('open', () => {
+          if (!settle('direct', d => pc.send(d), () => { try { pc.close(); } catch (e) { /* closed */ } setTimeout(() => { try { if (peer) peer.destroy(); } catch (e) { /* closed */ } }, 300); })) { try { pc.close(); } catch (e) { /* closed */ } return; }
+          if (mq) { try { mq.end(true); } catch (e) { /* closed */ } mq = null; }
+        });
+        pc.on('data', d => { if (w.via === 'direct') w.emit('data', d); });
+        pc.on('close', () => { if (w.via === 'direct') w.lost(); });
+      });
+      peer.on('error', err => {
+        if (settled && w.via !== 'direct') return;
+        if (w.via === 'direct' && ['network', 'disconnected', 'socket-closed'].includes(err.type)) return;   // the open link carries on
+        directFailed = err.type === 'peer-unavailable' ? 'notfound' : 'unreachable';
+        startRelay();
+      });
+    } else directFailed = 'unreachable';
+    const timer = setTimeout(startRelay, directFailed ? 0 : DIRECT_WAIT);
+    function startRelay() {
+      if (settled || relayStarted) return;
+      relayStarted = true; onStatus && onStatus('relay');
+      relayConnect(c => {
+        if (settled && w.via !== 'relay' || w.closed) { c.end(true); return; }
+        mq = c;
+        c.subscribe([T + 'g/' + gid, T + 'all'], { qos: 1 }, () => {
+          relayPub(c, T + 'h', { g: gid, t: '_j', m: meta });
+          nf = setTimeout(() => fail(directFailed === 'unreachable' ? 'unreachable' : 'notfound'), 6000);
+        });
+        c.on('message', (topic, buf) => {
+          let m; try { m = JSON.parse(buf.toString()); } catch (e) { return; }
+          if (!m || typeof m !== 'object') return;
+          if (topic === T + 'g/' + gid && m.t === '_a') {
+            if (settle('relay', d => relayPub(c, T + 'h', { g: gid, d }, d), () => { relayPub(c, T + 'h', { g: gid, t: '_b' }); setTimeout(() => { try { c.end(true); } catch (e) { /* closed */ } }, 300); }))
+              { try { if (peer) peer.destroy(); } catch (e) { /* closed */ } peer = null; }
+            return;
+          }
+          if (w.via !== 'relay') return;
+          if (topic === T + 'g/' + gid && m.t === '_b') { w.lost(); return; }
+          if ('d' in m) w.emit('data', m.d);
+        });
+        c.on('close', () => { if (w.via === 'relay' && c.options.reconnectPeriod === 0) w.lost(); });
+        c.on('offline', () => { if (w.via === 'relay') setTimeout(() => { if (!c.connected) w.lost(); }, 8000); });
+      }, why => { relayFailed = true; if (directFailed || !peer) fail(directFailed || why); });
+    }
+    const baseClose = w.close.bind(w);
+    w.close = () => { if (w.closed) return; const was = w.open; baseClose(); if (!was) cleanup(); };
+    return w;
+  }
+
+  // the public room list: hosts of public rooms advertise them; this listens while the Online screen is open
+  const lobbyList = { mq: null, rooms: {}, state: '', timer: null };
+  function watchRooms(on) {
+    if (on && !lobbyList.mq && !lobbyList.state) {
+      lobbyList.state = 'connecting';
+      relayConnect(c => {
+        if (lobbyList.state !== 'connecting') { c.end(true); return; }
+        lobbyList.mq = c; lobbyList.state = 'on';
+        c.subscribe(RELAY_ROOT + 'lobby/+', { qos: 0 });
+        c.on('message', (topic, buf, pk) => {
+          const code = topic.slice((RELAY_ROOT + 'lobby/').length);
+          if (!/^[A-Z0-9]{4}$/.test(code)) return;
+          let m = null; try { m = buf.length ? JSON.parse(buf.toString()) : null; } catch (e) { return; }
+          if (!m || m.v !== PROTO || (pk && pk.retain && Math.abs(Date.now() - (+m.ts || 0)) > 90000)) { delete lobbyList.rooms[code]; }
+          else lobbyList.rooms[code] = { code, host: cleanName(m.host) || 'Player', map: MAPS[m.map] ? m.map : 'grid', rules: m.rules === 'classic' ? 'classic' : 'dm', size: ARENAS[m.size] ? m.size : 'm', n: Math.max(1, Math.min(4, +m.n || 1)), st: m.st === 'lobby' ? 'lobby' : 'playing', seen: performance.now() };
+          roomsChanged();
+        });
+        roomsChanged();
+      }, () => { lobbyList.state = 'failed'; roomsChanged(); });
+      lobbyList.timer = setInterval(() => {                 // forget rooms that stopped announcing themselves
+        let ch = false;
+        for (const [k, r] of Object.entries(lobbyList.rooms)) if (performance.now() - r.seen > 40000) { delete lobbyList.rooms[k]; ch = true; }
+        if (ch) roomsChanged();
+      }, 5000);
+    } else if (!on && lobbyList.state) {
+      try { if (lobbyList.mq) lobbyList.mq.end(true); } catch (e) { /* closed */ }
+      clearInterval(lobbyList.timer);
+      Object.assign(lobbyList, { mq: null, rooms: {}, state: '', timer: null });
+    }
+  }
+  let roomsRedraw = 0;
+  function roomsChanged() {                              // redraw only the room list, so typing is not interrupted
+    if (roomsRedraw) return;
+    roomsRedraw = setTimeout(() => { roomsRedraw = 0; const el = card.querySelector('#roomlist'); if (el && state === 'menu') { el.innerHTML = roomListHtml(); bindRoomList(); } }, 150);
+  }
+  const openRooms = () => Object.values(lobbyList.rooms).filter(r => r.code !== net.code).sort((a, b) => (a.st === 'lobby' ? 0 : 1) - (b.st === 'lobby' ? 0 : 1) || b.n - a.n);
+  function roomListHtml() {
+    if (lobbyList.state === 'failed') return '<p class="hint">Could not load the room list. You can still host, or join with a code.</p>';
+    if (lobbyList.state !== 'on') return '<p class="hint">Looking for rooms…</p>';
+    const list = openRooms();
+    if (!list.length) return '<p class="hint">No open rooms right now. Host one, or press Quick match to make one.</p>';
+    return list.slice(0, 8).map(r => `<div class="roomrow"><span class="rn">${r.host}'s room</span><span class="rm">${MAPS[r.map].label} · ${r.rules === 'dm' ? 'Kill points' : 'Last standing'} · ${r.n}/4</span>${
+      r.st === 'lobby' && r.n < 4 ? `<button id="rj-${r.code}">Join</button>` : `<button disabled>${r.n >= 4 ? 'Full' : 'Playing'}</button>`}</div>`).join('');
+  }
+  function bindRoomList() {
+    for (const r of openRooms()) { const b = card.querySelector('#rj-' + r.code); if (b) b.onclick = () => { goLandscape(); joinGame(r.code); }; }
+  }
+  function quickMatch(tries = 0) {
+    const pick = openRooms().filter(r => r.st === 'lobby' && r.n < 4)[0];
+    if (pick) { joinGame(pick.code); return; }
+    if (lobbyList.state === 'connecting' && tries < 8) { net.status = 'Looking for a room…'; showMenu(); setTimeout(() => quickMatch(tries + 1), 500); return; }
+    net.status = ''; hostGame(true);
+  }
+
   // ---------- phone as controller ----------
   // The PC opens a code; each phone scans a QR link (...#pad-CODE, or #pad-CODE-1 / -2 for split-screen players),
   // becomes a controller screen and sends its touch input to the PC ~30 times a second over a direct connection.
@@ -2884,18 +3157,18 @@ body.touch .card .keys { display: none; }
   }
   function startPadLink() {
     stopPadLink();
-    if (typeof Peer === 'undefined') { padLink.status = 'The connection library did not load. Check your internet connection.'; padRerender(); return; }
+    if (typeof Peer === 'undefined' && typeof mqtt === 'undefined') { padLink.status = 'The connection library did not load. Check your internet connection.'; padRerender(); return; }
     padLink.code = Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
     padLink.status = 'opening';
-    const peer = padLink.peer = new Peer(ROOM_PREFIX + 'pad-' + padLink.code);
-    peer.on('open', () => { if (padLink.peer !== peer) return; padLink.status = 'open'; makePadQrs(); padRerender(); });
-    peer.on('error', err => {
-      if (padLink.peer !== peer) return;
-      if (err.type === 'unavailable-id') { startPadLink(); return; }
-      if (err.type === 'peer-unavailable') return;
-      padLink.status = netError(err); padRerender();
+    const room = padLink.peer = listenRoom('pad-' + padLink.code, conn => onPadConn(conn), (st, err) => {
+      if (padLink.peer !== room) return;
+      if (st === 'taken') { startPadLink(); return; }
+      if (st === 'open') { padLink.status = 'open'; makePadQrs(); padRerender(); }
+      if (st === 'error') { padLink.status = netError(err); padRerender(); }
     });
-    peer.on('connection', conn => {
+  }
+  function onPadConn(conn) {
+    {
       const slot = +((conn.metadata && conn.metadata.slot) || 0);
       conn.on('open', () => {
         const old = padLink.conns[slot]; if (old && old !== conn) { try { old.close(); } catch (e) { /* closed */ } }
@@ -2909,7 +3182,7 @@ body.touch .card .keys { display: none; }
         delete padLink.conns[slot]; clearPadInput(padTarget(slot));
         toast(`Phone controller disconnected${slot ? ' (P' + slot + ')' : ''}`); padRerender();
       });
-    });
+    }
   }
   function onPadData(conn, d) {
     if (!d || typeof d !== 'object') return;
@@ -2948,18 +3221,17 @@ body.touch .card .keys { display: none; }
     const r = riders[0]; r.human = true; r.alive = true;
     const say = (title, sub) => { padStatusEl.innerHTML = `<b>${title}</b>${sub ? `<small>${sub}</small>` : ''}`; };
     say('Connecting to your PC…', `Code ${code}`);
-    if (typeof Peer === 'undefined') { say('Could not load the connection library', 'Check your internet connection and scan again.'); return; }
-    const peer = new Peer();
-    peer.on('open', () => {
-      const c = padPhone.conn = peer.connect(ROOM_PREFIX + 'pad-' + code, { reliable: true, metadata: { slot: PAD_SLOT } });
+    if (typeof Peer === 'undefined' && typeof mqtt === 'undefined') { say('Could not load the connection library', 'Check your internet connection and scan again.'); return; }
+    {
+      const c = padPhone.conn = dialRoom('pad-' + code, { slot: PAD_SLOT }, st => { if (st === 'relay') say('Connecting through the relay…', `Code ${code}`); });
+      c.on('fail', why => say(why === 'notfound' ? 'No PC is waiting with that code' : 'Connection problem', why === 'notfound' ? 'On the PC, open Settings → Phone as controller and scan the new QR code.' : 'Check the internet connection on the phone and the PC, then scan again.'));
       c.on('open', () => say('Phone controller connected', 'Play on your PC screen'));
       c.on('data', d => {
         if (d && d.t === 'hello') say('Phone controller connected', `You are driving ${String(d.who || '').replace(/[<>&"]/g, '')} on the PC`);
         if (d && d.t === 'buzz' && navigator.vibrate) { try { navigator.vibrate(Math.min(300, +d.ms || 30)); } catch (e) { /* not allowed */ } }
       });
       c.on('close', () => say('Disconnected', 'On the PC, open Settings → Phone as controller and scan again.'));
-    });
-    peer.on('error', err => say(err.type === 'peer-unavailable' ? 'No PC is waiting with that code' : 'Connection problem', err.type === 'peer-unavailable' ? 'On the PC, open Settings → Phone as controller and scan the new QR code.' : netError(err)));
+    }
     setInterval(() => {
       const c = padPhone.conn; if (!c || !c.open) return;
       const q = v => Math.round((v || 0) * 100) / 100;
@@ -3092,9 +3364,9 @@ body.touch .card .keys { display: none; }
 
   // ---------- online play ----------
   // The host's browser runs the whole game. Friends ("guests") send their key presses to the host and get the
-  // game state back ~20 times a second. Browsers connect directly (WebRTC via PeerJS); PeerJS's free public
-  // broker only introduces them, using the room code as the host's address.
-  const net = { role: null, peer: null, conns: [], conn: null, code: '', ev: [], status: '', lastSig: '', lastSnap: 0, pingN: 0 };
+  // game state back ~20 times a second, over a direct link or the relay (see "connections" above).
+  // Before a match everyone waits in the room's lobby: player list, ready checks, chat; the host can kick.
+  const net = { role: null, peer: null, conns: [], conn: null, code: '', ev: [], status: '', lastSig: '', lastSnap: 0, pingN: 0, pub: true, room: null, chat: [], ready: false, roomSig: '', adSig: '', adAt: 0 };
   const ROOM_PREFIX = 'lightline-arena-room-';
   const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   let cdNum = 3;
@@ -3126,11 +3398,18 @@ body.touch .card .keys { display: none; }
     if (net.role === 'host') net.ev.push(['c', id, calls, color, bonus]);
     if (id === meIdx) showCallout(calls, color, bonus);
   }
-  function netSendAll(msg) { if (net.role === 'host') for (const c of net.conns) if (c.open) c.send(msg); }
+  // send to every guest: one copy per direct link, and one shared copy for everyone on the relay
+  function netSendAll(msg) {
+    if (net.role !== 'host') return;
+    let relay = false;
+    for (const c of net.conns) if (c.open) { if (c.via === 'relay') relay = true; else c.send(msg); }
+    if (relay && net.peer) net.peer.broadcast(msg);
+  }
 
   function netReset() {
     try { if (net.peer) net.peer.destroy(); } catch (e) { /* already closed */ }
-    Object.assign(net, { role: null, peer: null, conns: [], conn: null, code: '', ev: [], status: '', lastSig: '', lastSnap: 0, pingN: 0 });
+    try { if (net.conn) net.conn.close(); } catch (e) { /* already closed */ }
+    Object.assign(net, { role: null, peer: null, conns: [], conn: null, code: '', ev: [], status: '', lastSig: '', lastSnap: 0, pingN: 0, room: null, chat: [], ready: false, roomSig: '', adSig: '', adAt: 0 });
     meIdx = 0;
     for (const r of riders) if (r.remote) { r.remote = false; r.human = false; }
   }
@@ -3143,41 +3422,79 @@ body.touch .card .keys { display: none; }
     return 'Connection problem (' + (t || 'unknown') + '). Try again.';
   }
   const peerReady = () => {
-    if (typeof Peer === 'undefined') { net.status = 'The online library did not load. Check your internet connection, or open the hosted website.'; showMenu(); return false; }
+    if (typeof Peer === 'undefined' && typeof mqtt === 'undefined') { net.status = 'The online library did not load. Check your internet connection, or open the hosted website.'; showMenu(); return false; }
     return true;
   };
 
   // host: open a room
-  function hostGame() {
+  function hostGame(pub) {
     netReset();
     if (!peerReady()) return;
+    if (pub != null) net.pub = pub;
     net.role = 'host';
     net.code = Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
     net.status = 'opening';
+    watchRooms(false);
     showMenu();
-    const peer = net.peer = new Peer(ROOM_PREFIX + net.code);
-    peer.on('open', () => { if (net.peer === peer) { net.status = 'open'; if (state === 'menu') showMenu(); } });
-    peer.on('error', err => {
-      if (net.peer !== peer) return;
-      if (err.type === 'unavailable-id') { hostGame(); return; }   // code already taken: pick another
-      if (err.type === 'peer-unavailable') return;                // a guest vanished; not fatal
-      net.status = netError(err); if (state === 'menu') showMenu();
+    const code = net.code;
+    const room = net.peer = listenRoom(code, onGuestConn, (st, err) => {
+      if (net.peer !== room) return;
+      if (st === 'taken') { hostGame(); return; }              // code already taken: pick another
+      if (st === 'open') { net.status = 'open'; syncRoom(true); if (state === 'menu') showMenu(); }
+      if (st === 'error') { net.status = netError(err && err.type ? err : { type: 'network' }); if (state === 'menu') showMenu(); }
+    }, { will: { topic: RELAY_ROOT + 'lobby/' + code, payload: '', retain: true, qos: 1 } });
+  }
+  function onGuestConn(conn) {
+    conn.on('open', () => {
+      const slot = [1, 2, 3].find(s => !net.conns.some(c => c.slot === s));
+      if (!slot || !(state === 'menu' || state === 'over')) {
+        conn.send({ t: 'full', why: slot ? 'That match is already running. Try again when it ends, or pick another room.' : 'That room is full (4 players).' });
+        setTimeout(() => conn.close(), 400); return;
+      }
+      conn.slot = slot; conn.name = 'Player ' + (slot + 1); conn.lastSeen = performance.now(); conn.ready = false;
+      net.conns.push(conn);
+      conn.send({ t: 'hello', slot });
+      syncRoom();
+      if (state === 'menu') showMenu();
     });
-    peer.on('connection', conn => {
-      conn.on('open', () => {
-        const slot = [1, 2, 3].find(s => !net.conns.some(c => c.slot === s));
-        if (!slot || !(state === 'menu' || state === 'over')) {
-          conn.send({ t: 'full', why: slot ? 'That match is already running. Ask the host to let you in after it ends.' : 'That room is full (4 players).' });
-          setTimeout(() => conn.close(), 400); return;
-        }
-        conn.slot = slot; conn.name = 'Player ' + (slot + 1); conn.lastSeen = performance.now();
-        net.conns.push(conn);
-        conn.send({ t: 'hello', slot });
-        if (state === 'menu') showMenu();
-      });
-      conn.on('data', d => onHostData(conn, d));
-      conn.on('close', () => dropConn(conn));
-    });
+    conn.on('data', d => onHostData(conn, d));
+    conn.on('close', () => dropConn(conn));
+  }
+  // the lobby as everyone sees it; sent to guests whenever it changes, and announced in the public room list
+  function roomState() {
+    const { map, rules, target, size, level, trail, steer } = settings;
+    return { t: 'room', code: net.code, pub: net.pub, st: state === 'menu' ? 'lobby' : 'playing',
+      p: [{ n: playerName || 'Host', s: 0, h: 1, r: 1, v: '' }, ...net.conns.map(c => ({ n: c.name, s: c.slot, h: 0, r: c.ready ? 1 : 0, v: c.via === 'relay' ? 'relay' : 'direct' }))],
+      set: { map, rules, target, size, level, trail, steer } };
+  }
+  function syncRoom(force) {
+    if (net.role !== 'host' || net.status !== 'open') return;
+    const rs = roomState(), sig = JSON.stringify(rs);
+    if (force || sig !== net.roomSig) { net.roomSig = sig; netSendAll(rs); }
+    const ad = net.pub ? { v: PROTO, host: playerName || 'Host', map: rs.set.map, rules: rs.set.rules, size: rs.set.size, n: rs.p.length, st: rs.st } : null;
+    const adSig = JSON.stringify(ad);
+    if (force || adSig !== net.adSig || (ad && performance.now() - net.adAt > 15000)) {
+      net.adSig = adSig; net.adAt = performance.now();
+      net.peer.advertise(ad ? { ...ad, ts: Date.now() } : null);
+    }
+  }
+  setInterval(() => syncRoom(), 2000);
+  function kickGuest(slot) {
+    const c = net.conns.find(c => c.slot === slot); if (!c) return;
+    c.send({ t: 'kick' }); setTimeout(() => dropConn(c), 300);
+  }
+  function addChat(n, m, cls) {
+    net.chat.push({ n, m, cls }); if (net.chat.length > 30) net.chat.shift();
+    const el = card.querySelector('#chatlog');
+    if (el) { el.innerHTML = chatHtml(); el.scrollTop = el.scrollHeight; }
+  }
+  const escH = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const chatHtml = () => net.chat.length ? net.chat.map(c => `<div class="${c.cls || ''}"><b>${escH(c.n)}</b> ${escH(c.m)}</div>`).join('') : '<div class="hint">No messages yet. Say hi.</div>';
+  const cleanChat = t => String(t || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80);
+  function sendChat(text) {
+    const m = cleanChat(text); if (!m) return;
+    if (net.role === 'host') { const n = playerName || 'Host'; addChat(n, m); netSendAll({ t: 'chat', n, m }); }
+    else if (net.conn && net.conn.open) net.conn.send({ t: 'chat', m });
   }
   function dropConn(conn) {
         if (!net.conns.includes(conn)) return;
@@ -3185,12 +3502,25 @@ body.touch .card .keys { display: none; }
         try { conn.close(); } catch (e) { /* already closed */ }
         const r = riders[conn.slot];
         if (r && r.remote) { r.remote = false; r.human = false; r.keyL = r.keyR = r.keyU = r.keyD = r.boostKey = r.brakeKey = false; addFeed(`${tag(r)} left; a bot took over`, ''); renderScores(); }
+        if (state === 'menu') { addChat('', `${conn.name} left the room`, 'sys'); netSendAll({ t: 'chat', n: '', m: `${conn.name} left the room`, cls: 'sys' }); }
+        syncRoom();
         if (state === 'menu') showMenu();
   }
   function onHostData(conn, d) {
     if (!d || typeof d !== 'object') return;
     conn.lastSeen = performance.now();
-    if (d.t === 'name') { conn.name = cleanName(d.name) || conn.name; if (state === 'menu') showMenu(); return; }
+    if (d.t === 'name') {
+      const first = !conn.named; conn.named = true;
+      conn.name = cleanName(d.name) || conn.name;
+      if (first && state === 'menu') { const m = `${conn.name} joined`; addChat('', m, 'sys'); netSendAll({ t: 'chat', n: '', m, cls: 'sys' }); }
+      syncRoom(); if (state === 'menu') showMenu(); return;
+    }
+    if (d.t === 'ready') { conn.ready = !!d.v; syncRoom(); if (state === 'menu') showMenu(); return; }
+    if (d.t === 'chat') {
+      const now = performance.now(); if (now - (conn.chatAt || 0) < 700) return; conn.chatAt = now;   // no flooding
+      const m = cleanChat(d.m); if (!m) return;
+      addChat(conn.name, m); netSendAll({ t: 'chat', n: conn.name, m }); return;
+    }
     if (d.t !== 'in') return;
     const r = riders[conn.slot];
     if (!r || !r.remote) return;
@@ -3216,7 +3546,7 @@ body.touch .card .keys { display: none; }
       msg.pads = pads.map(p => p.ready ? 1 : 0);
       msg.boxes = boxes.map(b => [b.id, n2(b.x), n2(b.z)]);
     }
-    for (const c of net.conns) if (c.open) c.send(msg);
+    netSendAll(msg);
   }
   setInterval(hostTick, 50);
 
@@ -3227,28 +3557,38 @@ body.touch .card .keys { display: none; }
     if (code.length !== 4) { net.status = 'Enter the 4-character room code your friend gave you.'; showMenu(); return; }
     if (!peerReady()) return;
     net.role = 'guest'; net.code = code; net.status = 'connecting';
+    watchRooms(false);
     showMenu();
-    const peer = net.peer = new Peer();
-    peer.on('open', () => {
-      if (net.peer !== peer) return;
-      const conn = net.conn = peer.connect(ROOM_PREFIX + code, { reliable: true });
-      conn.on('open', () => conn.send({ t: 'name', name: playerName || 'Player' }));
-      conn.on('data', onGuestData);
-      conn.on('close', () => {
-        if (net.conn !== conn) return;
-        const wasPlaying = state !== 'menu';
-        netReset(); net.status = 'The host closed the room or the connection dropped.';
-        settings.mode = 'online';
-        if (wasPlaying) { riders.forEach(r => { r.remote = false; }); }
-        showMenu();
-      });
+    const conn = net.conn = dialRoom(code, {}, st => { if (net.conn === conn && st === 'relay') { net.status = 'relay'; if (state === 'menu') showMenu(); } });
+    conn.on('open', () => conn.send({ t: 'name', name: playerName || 'Player' }));
+    conn.on('data', onGuestData);
+    conn.on('fail', why => {
+      if (net.conn !== conn) return;
+      netReset(); settings.mode = 'online';
+      net.status = why === 'notfound' ? 'No game found with that code. Check the code with your friend, and make sure their room is still open.'
+        : 'Could not reach the online service. Check your internet connection and try again.';
+      showMenu();
     });
-    peer.on('error', err => { if (net.peer !== peer) return; const msg = netError(err); netReset(); net.status = msg; showMenu(); });
+    conn.on('close', () => {
+      if (net.conn !== conn) return;
+      const wasPlaying = state !== 'menu';
+      net.conn = null; netReset(); net.status = 'The host closed the room or the connection dropped.';
+      settings.mode = 'online';
+      if (wasPlaying) { riders.forEach(r => { r.remote = false; }); }
+      showMenu();
+    });
   }
   function onGuestData(d) {
     if (!d || typeof d !== 'object') return;
     if (d.t === 'hello') { meIdx = d.slot; net.status = 'joined'; if (state === 'menu') showMenu(); }
     else if (d.t === 'full') { const why = d.why; netReset(); net.status = why; showMenu(); }
+    else if (d.t === 'kick') { netReset(); settings.mode = 'online'; net.status = 'The host removed you from the room.'; showMenu(); }
+    else if (d.t === 'room') {
+      const sig = JSON.stringify(d); if (sig === net.roomSig) return; net.roomSig = sig;
+      net.room = d; const meRow = (d.p || []).find(p => p.s === meIdx); net.ready = !!(meRow && meRow.r);
+      if (state === 'menu') showMenu();
+    }
+    else if (d.t === 'chat') addChat(cleanName(d.n), cleanChat(d.m), d.cls === 'sys' ? 'sys' : '');
     else if (d.t === 'start') guestStart(d);
     else if (d.t === 'snap') guestSnap(d);
     else if (d.t === 'round') { overlay.hidden = false; card.className = 'card'; card.innerHTML = d.html + '<p>Next round starts when the host is ready.</p>'; }
@@ -3373,7 +3713,11 @@ body.touch .card .keys { display: none; }
     net.conn.send(msg);
   }
   setInterval(guestSendInput, 33);
-  addEventListener('pagehide', () => { try { if (net.peer) net.peer.destroy(); } catch (e) { /* closing anyway */ } });
+  addEventListener('pagehide', () => {
+    try { if (net.peer) net.peer.destroy(); } catch (e) { /* closing anyway */ }
+    try { if (net.conn) net.conn.close(); } catch (e) { /* closing anyway */ }
+    try { if (padLink.peer) padLink.peer.destroy(); } catch (e) { /* closing anyway */ }
+  });
 
   // ---------- loop ----------
   function resize() {
