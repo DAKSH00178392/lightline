@@ -3,7 +3,7 @@
 #   site/index.html  the game wrapped as a standalone, installable web page
 #   site/sw.js       the service worker, stamped with a fresh version so installed copies update
 #   site/source/     the source files themselves, so the GitHub repository holds the whole project
-# Icons (site/icon-*.png) come from make-icons.py; site/manifest.webmanifest is edited by hand.
+# Icons (site/icon-*.png, favicon, apple-touch-icon) come from make-icons.py, made from logo.jpg; site/manifest.webmanifest is edited by hand.
 cd "$(dirname "$0")"
 OUT="${OUT:-..}"
 {
@@ -17,8 +17,9 @@ OUT="${OUT:-..}"
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="description" content="Lightline: a 3D neon light-cycle arena. Ride, cut rivals off, and play online with friends using a room code.">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" type="image/png" href="icon-192.png">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 HEAD
   cat lightline.html
   cat <<'TAIL'
@@ -39,6 +40,7 @@ if [ "$OUT" = "site" ]; then
   mkdir -p site/source
   cp lightline.html sw.template.js site/source/
   sed 's|^OUT="${OUT:-site}"|OUT="${OUT:-..}"|' build-site.sh > site/source/build-site.sh
-  sed "s|os.path.join(here, 'site', f'icon-{size}.png')|os.path.join(here, '..', f'icon-{size}.png')|" make-icons.py > site/source/make-icons.py
+  sed "s|^OUT = os.path.join(here, 'site')|OUT = os.path.join(here, '..')|" make-icons.py > site/source/make-icons.py
+  cp logo.jpg site/source/
 fi
 echo "built $OUT/index.html ($(wc -c < "$OUT/index.html") bytes) and $OUT/sw.js"

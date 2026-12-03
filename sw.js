@@ -1,7 +1,7 @@
 // Lightline service worker: makes the game installable and lets it start without a connection
 // after the first visit. build-site.sh stamps a new version on every build so updates arrive.
-const CACHE = 'lightline-20261203104540';
-const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const CACHE = 'lightline-20261203110742';
+const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-192.png', './icon-maskable-512.png', './favicon-32.png', './apple-touch-icon.png'];
 const LIB_HOSTS = ['cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', e => {
