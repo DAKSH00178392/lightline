@@ -443,7 +443,7 @@ body.touch .card .keys { display: none; }
 
   // ---------- sound: everything synthesized with Web Audio; starts on your first click or key press ----------
   const Sound = (() => {
-    let ctx = null, master, sfxBus, engBus, musicBus, duck, verb, mVerbIn, mEchoIn, noiseBuf, engines = [], lastUpd = 0, wasBoost = false;
+    let LITE = false, ctx = null, master, sfxBus, engBus, musicBus, duck, verb, mVerbIn, mEchoIn, noiseBuf, engines = [], lastUpd = 0, wasBoost = false;
     const prefs = { sound: true, music: true, musicLvl: 2, sfxLvl: 2, engLvl: 1 };
     try { Object.assign(prefs, JSON.parse(localStorage.getItem('lightline-sound') || '{}')); } catch (e) { /* storage blocked */ }
     if (prefs.music === false && !(prefs.musicLvl >= 0)) prefs.musicLvl = 0;
@@ -469,12 +469,18 @@ body.touch .card .keys { display: none; }
     function init() {
       if (PAD_MODE) return;                                // a phone controller stays silent
       if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
-      try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+      // phones: a bigger audio buffer (no crackles), fewer voices, and no deep bass that small speakers rattle on
+      LITE = matchMedia('(pointer: coarse)').matches;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      try { ctx = LITE ? new AC({ latencyHint: 'playback' }) : new AC(); } catch (e) { try { ctx = new AC(); } catch (e2) { return; } }
+      document.addEventListener('visibilitychange', () => { if (!ctx) return; if (document.hidden) ctx.suspend(); else ctx.resume(); });
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -16; comp.knee.value = 12; comp.ratio.value = 4; comp.attack.value = .004; comp.release.value = .22;
-      master = gain(prefs.sound ? MASTER_VOL : 0); master.connect(comp); comp.connect(ctx.destination);
+      master = gain(prefs.sound ? MASTER_VOL : 0);
+      if (LITE) { const hp = filt('highpass', 110, .7); master.connect(hp); hp.connect(comp); comp.threshold.value = -20; } else master.connect(comp);
+      comp.connect(ctx.destination);
       // shared reverb and echo
-      verb = ctx.createConvolver(); verb.buffer = impulse(2.6, 3); const verbOut = gain(.55); verb.connect(verbOut); verbOut.connect(master);
+      verb = ctx.createConvolver(); verb.buffer = impulse(LITE ? 1.2 : 2.6, 3); const verbOut = gain(.55); verb.connect(verbOut); verbOut.connect(master);
       const echo = ctx.createDelay(1), echoFb = gain(.36), echoTone = filt('lowpass', 2600), echoOut = gain(.6);
       echo.delayTime.value = S16 * 3; echo.connect(echoTone); echoTone.connect(echoFb); echoFb.connect(echo); echoTone.connect(echoOut); echoOut.connect(master);
       // effects, engines and music each have their own volume
@@ -488,7 +494,7 @@ body.touch .card .keys { display: none; }
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
       const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       engines = [0, 1, 2, 3].map(makeEngine);
-      setInterval(schedule, 40);
+      setInterval(schedule, LITE ? 50 : 40);
     }
 
     // ---- engines: a smooth electric hum, a turbine whine and wind that rise with speed, and an extra layer while boosting ----
@@ -496,17 +502,20 @@ body.touch .card .keys { display: none; }
       const out = gain(0), pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
       if (pan) { out.connect(pan); pan.connect(engBus); } else out.connect(engBus);
       const lp = filt('lowpass', 500, .8), body = gain(.55); lp.connect(body); body.connect(out);
-      const o1 = osc('triangle', 60), o2 = osc('triangle', 60), sub = osc('sine', 30);
-      o2.detune.value = 11;
-      const g1 = gain(.5), g2 = gain(.5), gs = gain(.7);
-      o1.connect(g1); o2.connect(g2); sub.connect(gs); g1.connect(lp); g2.connect(lp); gs.connect(lp);
-      const whine = osc('sine', 360), whineG = gain(0); whine.connect(whineG); whineG.connect(out);
-      const lfo = osc('sine', 5.2), lfoAmt = gain(7); lfo.connect(lfoAmt); lfoAmt.connect(o1.detune); lfoAmt.connect(whine.detune);
+      const o1 = osc('triangle', 60), g1 = gain(LITE ? 1 : .5); o1.connect(g1); g1.connect(lp);
       const wind = ctx.createBufferSource(); wind.buffer = noiseBuf; wind.loop = true;
       const bp = filt('bandpass', 700, .9), windG = gain(0); wind.connect(bp); bp.connect(windG); windG.connect(out);
+      o1.start(); wind.start();
+      if (LITE) return { out, pan, lp, o1, bp, windG, lastD: null };
+      const o2 = osc('triangle', 60), sub = osc('sine', 30);
+      o2.detune.value = 11;
+      const g2 = gain(.5), gs = gain(.7);
+      o2.connect(g2); sub.connect(gs); g2.connect(lp); gs.connect(lp);
+      const whine = osc('sine', 360), whineG = gain(0); whine.connect(whineG); whineG.connect(out);
+      const lfo = osc('sine', 5.2), lfoAmt = gain(7); lfo.connect(lfoAmt); lfoAmt.connect(o1.detune); lfoAmt.connect(whine.detune);
       const boost = osc('sawtooth', 120), boostLp = filt('lowpass', 1400, 1.2), boostG = gain(0);
       boost.connect(boostLp); boostLp.connect(boostG); boostG.connect(out);
-      [o1, o2, sub, whine, lfo, boost].forEach(o => o.start()); wind.start();
+      [o2, sub, whine, lfo, boost].forEach(o => o.start());
       return { out, pan, lp, o1, o2, sub, whine, whineG, bp, windG, boost, boostG, lastD: null };
     }
     const mainTarget = () => settings.mode === 'watch' ? viewTarget(null) : viewTarget(me());
@@ -533,14 +542,17 @@ body.touch .card .keys { display: none; }
           if (!mine && e.lastD != null && dt > 0) dop = clamp(1 - (d - e.lastD) / dt / 70, .88, 1.12);
           e.lastD = d;
           const sp = clamp(r.speed / TURBO_SPEED, 0, 1.2);
-          const f = (44 + r.speed * 2.4 + (r.boosting ? 7 : 0) + (r.air ? 5 : 0)) * dop;
-          glide(e.o1.frequency, f); glide(e.o2.frequency, f); glide(e.sub.frequency, f / 2);
-          glide(e.whine.frequency, f * 6.03); glide(e.boost.frequency, f * 2);
-          glide(e.lp.frequency, 320 + sp * 1300 + (r.boosting ? 500 : 0));
-          glide(e.whineG.gain, (.02 + sp * .07) * (mine ? 1 : .8));
+          const f = (44 + r.speed * 2.4 + (r.boosting ? 7 : 0) + (r.air ? 5 : 0)) * dop * (LITE ? 2 : 1);
+          glide(e.o1.frequency, f);
+          glide(e.lp.frequency, (LITE ? 700 : 320) + sp * 1300 + (r.boosting ? 500 : 0));
+          if (!LITE) {
+            glide(e.o2.frequency, f); glide(e.sub.frequency, f / 2);
+            glide(e.whine.frequency, f * 6.03); glide(e.boost.frequency, f * 2);
+            glide(e.whineG.gain, (.02 + sp * .07) * (mine ? 1 : .8));
+          }
           glide(e.bp.frequency, 500 + sp * 2200);
           glide(e.windG.gain, mine ? .04 + sp * .3 : sp * .08);
-          glide(e.boostG.gain, r.boosting ? .16 : 0, .1);
+          if (!LITE) glide(e.boostG.gain, r.boosting ? .16 : 0, .1);
           vol = mine ? 1 : 1.1 * Math.pow(Math.max(0, 1 - d / 46), 2);
           if (e.pan) glide(e.pan.pan, mine || !R || d < 1 ? 0 : clamp((dx * R[0] + dz * R[1]) / d, -1, 1) * .8, .05);
           if (mine) { if (r.boosting && !wasBoost) sfx('boost'); wasBoost = r.boosting; }
@@ -627,10 +639,10 @@ body.touch .card .keys { display: none; }
       if (o.env) { fl.frequency.setValueAtTime(o.cut + o.env, t); fl.frequency.exponentialRampToValueAtTime(o.cut, t + (o.envT ?? .18)); }
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + a);
       g.gain.setValueAtTime(vol, t + Math.max(a, dur)); g.gain.exponentialRampToValueAtTime(.0008, t + Math.max(a, dur) + rel);
-      const dets = o.det || [0], end = t + Math.max(a, dur) + rel + .05;
+      const dets = LITE ? [0] : o.det || [0], end = t + Math.max(a, dur) + rel + .05;
       dets.forEach(dt => {
         const v = osc(o.type || 'sawtooth', f), vg = gain(1 / dets.length); v.detune.value = dt;
-        if (o.vib) { const l = osc('sine', 5.5), la = gain(0); la.gain.setValueAtTime(0, t); la.gain.linearRampToValueAtTime(o.vib, t + .25); l.connect(la); la.connect(v.detune); l.start(t); l.stop(end); }
+        if (o.vib && !LITE) { const l = osc('sine', 5.5), la = gain(0); la.gain.setValueAtTime(0, t); la.gain.linearRampToValueAtTime(o.vib, t + .25); l.connect(la); la.connect(v.detune); l.start(t); l.stop(end); }
         v.connect(vg); vg.connect(fl); v.start(t); v.stop(end);
       });
       fl.connect(g); g.connect(o.dest || duck);
@@ -639,7 +651,7 @@ body.touch .card .keys { display: none; }
     }
     function kick(t) {
       const o = osc('sine', 160), g = ctx.createGain();
-      o.frequency.setValueAtTime(165, t); o.frequency.exponentialRampToValueAtTime(42, t + .13);
+      o.frequency.setValueAtTime(165, t); o.frequency.exponentialRampToValueAtTime(LITE ? 62 : 42, t + .13);
       g.gain.setValueAtTime(1, t); g.gain.exponentialRampToValueAtTime(.001, t + .4);
       o.connect(g); g.connect(musicBus); o.start(t); o.stop(t + .45);
       noise(.012, 'highpass', 3000, 3000, .25, t, musicBus);
@@ -651,6 +663,7 @@ body.touch .card .keys { display: none; }
       o.frequency.setValueAtTime(200, t); o.frequency.exponentialRampToValueAtTime(150, t + .1);
       g.gain.setValueAtTime(.35 * v, t); g.gain.exponentialRampToValueAtTime(.001, t + .12);
       o.connect(g); g.connect(musicBus); o.start(t); o.stop(t + .15);
+      if (LITE) return;
       const s = ctx.createBufferSource(), sg = gain(.22 * v); s.buffer = noiseBuf; s.connect(sg); sg.connect(mVerbIn); sg.gain.setValueAtTime(.22 * v, t); sg.gain.exponentialRampToValueAtTime(.001, t + .15); s.start(t, Math.random()); s.stop(t + .2);
     }
     const hat = (t, v, open) => noise(open ? .22 : .045, 'highpass', 8000, 9500, (open ? .1 : .13) * v, t, musicBus);
@@ -661,18 +674,18 @@ body.touch .card .keys { display: none; }
       const intense = MATCH_STATES.includes(state);
       if (intense !== wasIntense) { step = 0; wasIntense = intense; }   // a match starts the song from the top
       const song = intense ? MATCH_SONG : MENU_SONG;
-      while (nextT < ctx.currentTime + .15) {
+      while (nextT < ctx.currentTime + (LITE ? .35 : .15)) {
         const sec = song[Math.floor(step / 64) % song.length], ps = step % 64, bar = Math.floor(ps / 16), s = ps % 16, t = nextT;
         const [root, chord] = CH[PROG[sec.p][bar]];
         if (sec.pad && s === 0) chord.forEach(m => synth(t, mtof(m), S16 * 15, { type: 'sawtooth', det: [-9, 0, 9], vol: .085, a: .35, rel: .7, cut: intense ? 1500 : 1100, verb: .55 }));
         if (sec.bass && s % 2 === 0) {
           const m = root + (s % 4 === 2 ? 12 : 0) + (intense ? 0 : 0);
           if (intense || s % 8 === 0) synth(t, mtof(m), intense ? S16 * 1.4 : S16 * 6, { type: 'sawtooth', det: [0, 7], vol: .4 * sec.bass, cut: 260, env: 900, envT: .14, q: 2, rel: .08 });
-          if (intense && s % 4 === 0) synth(t, mtof(root - 12), S16 * 3, { type: 'sine', vol: .28, cut: 400, rel: .05 });
+          if (intense && !LITE && s % 4 === 0) synth(t, mtof(root - 12), S16 * 3, { type: 'sine', vol: .28, cut: 400, rel: .05 });
         }
         if (sec.arp) {
           const m = chord[[0, 1, 2, 1][s % 4]] + (s >= 8 ? 12 : 0) + 12;
-          if (intense || s % 2 === 0) synth(t, mtof(m), S16 * .7, { type: 'square', vol: .045 * sec.arp, cut: 1700, env: 2200, envT: .1, rel: .06, echo: .5 });
+          if ((intense && !LITE) || s % 2 === 0) synth(t, mtof(m), S16 * .7, { type: 'square', vol: .045 * sec.arp, cut: 1700, env: 2200, envT: .1, rel: .06, echo: .5 });
         }
         if (sec.lead) for (const [st, m, len] of LEAD[sec.lead]) if (st === ps) synth(t, mtof(m), S16 * len * .9, { type: 'sawtooth', det: [-6, 6], vol: .085, a: .02, rel: .2, cut: 2600, vib: 18, verb: .35, echo: .3 });
         if (sec.kick && s % 4 === 0) kick(t);
@@ -698,8 +711,10 @@ body.touch .card .keys { display: none; }
   addEventListener('keydown', () => Sound.init());
 
   // ---------- 3D scene ----------
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  const IS_PHONE = matchMedia('(pointer: coarse)').matches;
+  // phones skip anti-aliasing (the biggest GPU cost) and get a resolution that adapts to keep the game smooth
+  const renderer = new THREE.WebGLRenderer({ antialias: !IS_PHONE, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, IS_PHONE ? 1.25 : 2));
   renderer.domElement.className = 'gl';
   renderer.setScissorTest(true);
   stage.prepend(renderer.domElement);
@@ -772,6 +787,7 @@ body.touch .card .keys { display: none; }
     new THREE.MeshStandardMaterial({ color: 0x070914, roughness: .5, metalness: .4, transparent: true, opacity: .8 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = .004; floor.receiveShadow = true; scene.add(floor);
   const BTN_ZOOM = { s: .82, m: 1, l: 1.2 };
+  let dynScale = 1;                                      // adaptive resolution on Low graphics (1 = normal)
   function applyOpts() {
     if (typeof worldFx === 'undefined') return;
     document.body.classList.toggle('touch', touchOn());
@@ -798,7 +814,7 @@ body.touch .card .keys { display: none; }
     if (worldFx.motes) worldFx.motes.visible = !day;
     for (const c of worldFx.city) c.material.color.set(day ? 0x7d8898 : 0x0a0c1a);
     for (const e of worldFx.cityEdges) e.material.opacity = day ? .18 : .45;
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, low ? 1.25 : 2));
+    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, low ? 1.25 * dynScale : 2));
     if (typeof resize === 'function' && riders) resize();
   }
 
@@ -2507,7 +2523,7 @@ body.touch .card .keys { display: none; }
     const humans = riders.filter(r => isLocal(r) && r.alive);
     const duo = settings.mode === 'duo';
     powerEl.hidden = !humans.length;
-    powerEl.innerHTML = humans.map(r => {
+    const powerHtml = humans.map(r => {
       const key = duo ? (r.id === 0 ? 'F' : ';') : 'F', who = duo ? `${r.name} ` : '';
       const act = [['ghost', r.ghost], ['mega', r.mega], ['slow', 0], ['shield', r.armor ? r.armorT : 0]].filter(([, t]) => t > 0)
         .map(([k, t]) => `<span class="pslot active"><span class="nm">${POWERS[k].label}</span><span class="tm">${t.toFixed(1)} s</span></span>`).join('');
@@ -2515,6 +2531,7 @@ body.touch .card .keys { display: none; }
         : `<span class="pslot empty">${who}Grab a <span style="color:#9ff7d8">?</span> box for a power-up</span>`;
       return held + act;
     }).join('');
+    if (powerHtml !== powerEl._html) { powerEl.innerHTML = powerHtml; powerEl._html = powerHtml; }
     slowEl.hidden = !riders.some(r => isLocal(r) && r.alive && r.slowT > 0);
     const mine = me();
     speedo.hidden = !(settings.mode === 'solo' || settings.mode === 'online') || !mine || !mine.alive;
@@ -3895,9 +3912,20 @@ body.touch .card .keys { display: none; }
   }
   addEventListener('resize', resize);
 
+  let perfT = 0, perfN = 0, perfAt = 0;
+  function adaptResolution(dt) {                          // Low graphics: drop resolution when frames are slow, raise it when there is room
+    if (!lowGfx() || state !== 'play') { perfT = perfN = 0; return; }
+    perfT += dt; perfN++;
+    if (perfT < 2) return;
+    const ms = perfT / perfN * 1000; perfT = perfN = 0;
+    const next = ms > 24 ? Math.max(.6, dynScale - .15) : ms < 17.5 ? Math.min(1, dynScale + .1) : dynScale;
+    if (next !== dynScale && clock - perfAt > 3) { dynScale = next; perfAt = clock; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.25 * dynScale)); resize(); }
+  }
   function frame(t) {
     if (PAD_MODE) { requestAnimationFrame(frame); return; }   // a phone controller draws no game
+    if (IS_PHONE && t - lastT < 10) { requestAnimationFrame(frame); return; }   // phones with 120 Hz screens: 60 fps is plenty (saves battery and heat)
     const dt = Math.min(.1, (t - lastT) / 1000); lastT = t; clock += dt;
+    adaptResolution(dt);
     pollGamepads(dt);
     if (net.role === 'guest') {
       guestInterp(dt);
@@ -3914,7 +3942,7 @@ body.touch .card .keys { display: none; }
     { // speed lines while you go fast
       const m = me(), fast = m && m.alive && (state === 'play') && settings.mode !== 'duo' && settings.mode !== 'watch' ? Math.min(1, Math.max(0, (m.speed - 13) / 9)) : 0;
       speedFx.style.opacity = (fast * .85).toFixed(2);
-      if (fast > 0) speedFx.style.transform = `scale(${(1 + Math.random() * .04).toFixed(3)}) rotate(${(Math.random() * 2).toFixed(2)}deg)`;
+      if (fast > 0 && !lowGfx()) speedFx.style.transform = `scale(${(1 + Math.random() * .04).toFixed(3)}) rotate(${(Math.random() * 2).toFixed(2)}deg)`;
     }
     document.body.classList.toggle('ingame', state === 'play' || state === 'countdown' || state === 'paused' || state === 'between');
     if (state === 'play') updateTouch();
