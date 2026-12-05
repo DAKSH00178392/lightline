@@ -417,7 +417,7 @@ body.touch .card .keys { display: none; }
   // Where the game runs. On itch.io it sits in a frame on itch's own servers, so invite and phone-controller
   // links point at the main website instead (rooms are the same everywhere).
   const VERSION = '0.9 beta';
-  const HOME_URL = 'https://daksh00178392.github.io/lightline/';
+  const HOME_URL = 'https://lightline-arena.netlify.app/';   // itch.io: invite and phone-controller links open here
   const ON_ITCH = /(^|\.)(itch\.zone|itch\.io|hwcdn\.net)$/.test(location.hostname);
   const ITCH_URL = '';                                   // the game's itch.io page, once it exists (for the feedback link)
   const ITCH_PAGE = ITCH_URL || (() => { try { const u = new URL(document.referrer); return /(^|\.)itch\.io$/.test(u.hostname) ? u.origin + u.pathname : ''; } catch (e) { return ''; } })();
